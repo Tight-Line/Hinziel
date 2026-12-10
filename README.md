@@ -2490,6 +2490,93 @@ it would deploy to production".
   trial (its `FRICTION.md`). It happens on every new client, so it has to
   be fast.
 
+**What the first real org showed (2026-12).** The first client org tried
+after the sfplay trial: production built by clicking in Setup, NPSP and
+DLRS, a few unlocked flow-component packages, about 4,200 components after
+pruning. We had read access to its metadata and nothing else: no admin, no
+sandbox, no production change. Turning it into a scratch org that builds
+took four deploy rounds over about a day. That's the hardest way to get a
+test copy, and also the one that needs the least from the client.
+
+*A ladder, not one path.* A test copy of a client's org can come from
+several places, and each easier one needs something a client may not be
+able to give:
+
+| Test copy | Needs from the client | Fidelity | Per change? |
+|---|---|---|---|
+| Developer sandbox | a free sandbox licence, an admin to create it | exact: same IDs, flow versions, features | no: few, refreshed at most daily ([open question 8](#10-open-questions)) |
+| Scratch org with [Org Shape](https://developer.salesforce.com/docs/atlas.en-us.sfdx_dev.meta/sfdx_dev/sfdx_dev_shape_intro.htm) | Org Shape turned on in production (a production change) | features and settings exact; metadata still pruned | yes |
+| Scratch org from source, hand-written definition | read access to metadata | features found by trial; metadata pruned | yes |
+
+Hinziel today offers only the last rung, and 12.8 assumes an admin login.
+It should start from whatever the client allows and fall back to the last
+rung, which always works. Org Shape copies only edition, licences,
+features and settings, so the pruning below is needed on every rung but
+the sandbox.
+
+*Where the day went*, in the order it was found:
+
+- **Packages.** Managed packages install by exact 04t ID, in dependency
+  order, some with a pre-step (NPSP needs Account record types deployed
+  first). Unlocked packages used by flows aren't in a retrieve's manifest
+  at all. Listing installed packages needs an admin; a metadata-only user
+  can't.
+- **What a new org ships with.** It already has standard duplicate rules,
+  a case process and record types that production deleted or never had,
+  and these collide ("SortOrder must be in sequential order from 1").
+- **Features by trial.** Each missing feature (Ideas, Enhanced Notes, ...)
+  is found by a failed deploy. Org Shape removes this.
+- **Pruning rules.** About a dozen classes: org-wide settings into the
+  definition, standard profiles and Salesforce-owned apps out, standard
+  objects never customised out, package-owned list views and buttons out,
+  empty sharing-rule files out, layouts of objects from absent features
+  out, and a few patches inside files (feature-only fields in report types,
+  related lists of absent features in layouts).
+- **Profiles are the long tail.** A profile names every object, field,
+  app, tab and layout of production's edition, and a deploy reports only
+  the first missing reference per profile, so each fix uncovers the next.
+  Checking every reference against a built scratch org in one pass found
+  about 150 at once (Revenue Cloud, DevOps Center, product catalogue,
+  messaging). `sobject describe` can't do this check: it hides fields the
+  running user can't see. The Tooling API's `FieldDefinition` doesn't.
+- **What names production's people.** Report and dashboard folders shared
+  with named users fail in an org without those users. Profiles retrieved
+  without the apps in the same manifest have no default app, and a new
+  profile needs one.
+- **Deploys mislead.** With `--ignore-errors` a deploy commits what it can,
+  so a component that already deployed hides its own failure until an
+  all-or-nothing deploy. With source tracking, redeploying a regenerated
+  project into the same org reports every component as a conflict and
+  deploys nothing (`--ignore-conflicts`). Only a build from nothing proves
+  the build.
+
+*Proposals.*
+
+1. **An onboarding checklist** for the client's admin, run once: installed
+   packages with their IDs (`sf package installed list`), the edition, and
+   Org Shape if they'll allow it. Each item here was a separate wait or a
+   failed round.
+2. **A `prepare` step for `deploy/scratchorg`** with the rule classes
+   above, each with its reason, applied to a copy so the retrieved source
+   stays a faithful copy of production.
+3. **A one-pass reference check** that lists what the source names and the
+   scratch org lacks, and feeds the `prepare` step, instead of a deploy
+   round per missing reference.
+4. **`SourceOrg` in `scratchorg.Options`,** for Org Shape, when the client
+   allows it.
+5. **Package setup as data:** ID, order and pre-step per package, resolved
+   from the source org when an admin can, with known public versions as a
+   fallback.
+6. **A sandbox rung** when a client has a sandbox to spare: open question 8.
+7. **The ladder in the build-a-factory skill** (planned). Phase 1 step 6
+   and `references/preview.md` list each preview shape with what it needs
+   from the client, ask early what the client can grant, and recommend
+   the cheapest rung allowed, naming the fallback that always works.
+   `references/friction.md` gains a category for access the client can't
+   grant. A new `references/salesforce.md` holds the ladder above, the
+   onboarding checklist and the traps listed here, and later points the
+   skill at proposals 2–3 instead of pruning by hand.
+
 **Verdict: fits, with production as a separate step.** The pipeline and
 interfaces hold. The consultant's case adds the step every other case study
 leaves to the team, bringing a change back to production, and makes the
