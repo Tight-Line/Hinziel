@@ -1,0 +1,478 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Salesforce org catalogue</title>
+<meta name="claude:search" content="A catalogue of an organization's Salesforce org built from its metadata: its edition, licences, storage, packages and sandboxes, what each functional area does, how users reach it, and every flow, object, component, page, report and permission behind it. Opens with a map of areas against customization types, then searchable reference tables and a detail view per component. Reads like an equipment register for a building's plant room.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@500;600;700&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+/* VOICE work: a reference catalogue for the team, dense and exact, calm
+   IDEA a plant room's equipment register: every machine labelled by what it does and what it is, a schematic on the wall
+   PICTURE a map of functional areas against customization types, counts shaded, the service logger's weight visible at once
+   COLOUR steel panel, black ink, white sheets, alarm red for risks and the one thing that matters
+   TYPE Inter Tight 600 for titles and figures + Inter for text
+   LAYOUT finding and figures across the top, area map full width; sticky section links; sheets per area; tabbed reference tables. Phone: stacked, wide tables scroll */
+:root{color-scheme:light dark;--bg:light-dark(#d5dbe0,#16191c);--panel:light-dark(#ffffff,#20252a);--ink:light-dark(#0b0d0f,#eef1f3);--mute:light-dark(#4a535b,#a3adb5);--rule:light-dark(#b9c2c9,#343b42);--red:light-dark(#d01f12,#ff5a4c);--soft:light-dark(#eef1f3,#1b2024);--heat:light-dark(#0b0d0f,#eef1f3)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html{scroll-padding-top:64px}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Inter,system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3{font-family:"Inter Tight",Inter,sans-serif;font-weight:600;letter-spacing:-.02em;line-height:1.08;margin:0}
+h1{font-size:clamp(32px,4.4vw,48px);text-wrap:balance;max-width:21ch}
+h2{font-size:28px;margin:0 0 14px}
+h3{font-size:21px}
+a{color:inherit;text-decoration-color:var(--red);text-underline-offset:3px}
+code,.mono{font:13.5px/1.4 ui-monospace,Consolas,monospace;overflow-wrap:anywhere}
+.band{padding:clamp(24px,3.5vw,48px) max(5vw,16px)}
+.wrap{max-width:1240px;margin:0 auto}
+.top{display:grid;grid-template-columns:minmax(0,1.25fr) minmax(0,1fr);gap:clamp(20px,4vw,56px);align-items:end}
+.lede{font-size:17px;max-width:64ch;margin:14px 0 0;color:var(--mute)}
+.asof{font-size:14px;color:var(--mute);margin-top:10px}
+.figs{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:2px;background:var(--rule);border:2px solid var(--ink)}
+.figs div{background:var(--panel);padding:12px 14px}
+.figs b{display:block;font:600 clamp(28px,3.6vw,40px)/1 "Inter Tight",sans-serif;font-variant-numeric:tabular-nums}
+.figs span{font-size:14px;color:var(--mute)}
+.figs .hot b{color:var(--red)}
+.sheet{background:var(--panel);border:2px solid var(--ink);padding:18px clamp(14px,2.2vw,26px)}
+.map{margin-top:26px}
+.map p{margin:0 0 10px;font-size:15px;color:var(--mute)}
+.scroll{overflow-x:auto}
+table{border-collapse:collapse;width:100%;font-size:14.5px}
+th,td{border-bottom:1px solid var(--rule);padding:7px 8px;text-align:left;vertical-align:top}
+thead th{font-weight:600;font-size:13.5px;color:var(--mute);white-space:nowrap}
+td.n,th.n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+table.m{min-width:820px}
+.m td.n{position:relative}
+.m td.n span{position:relative}
+.m tbody tr{cursor:pointer}
+.m tbody tr:hover td:first-child{text-decoration:underline;text-decoration-color:var(--red)}
+.m tr.lead td:first-child{font-weight:600}
+.m tr.lead td:first-child::before{content:"";display:inline-block;width:9px;height:9px;background:var(--red);margin-right:8px;vertical-align:1px}
+nav.sec{position:sticky;top:0;z-index:5;background:var(--ink);color:var(--panel)}
+nav.sec .wrap{display:flex;gap:2px 18px;flex-wrap:wrap;align-items:center;padding:8px max(5vw,16px) 8px}
+nav.sec a{color:inherit;text-decoration:none;font-size:14.5px;padding:6px 0;white-space:nowrap}
+nav.sec a:hover,nav.sec a:focus-visible{text-decoration:underline;text-decoration-color:var(--red)}
+#q{margin-left:auto;font:16px Inter,sans-serif;min-height:38px;width:min(260px,100%);padding:0 10px;border:0;background:var(--panel);color:var(--ink)}
+#q:focus-visible,button:focus-visible{outline:3px solid var(--red);outline-offset:2px}
+.results{margin-top:12px}
+.areas{display:grid;gap:18px}
+.area h3{font-size:26px;margin-bottom:6px}
+.area .sum{max-width:80ch;margin:4px 0 10px}
+.who{font-size:15px;color:var(--mute);margin:0 0 12px}
+.two{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:4px 32px}
+h4{font:600 16px "Inter Tight",sans-serif;margin:16px 0 6px}
+h4.r{color:var(--red)}
+.area ol,.area ul{margin:0;padding-left:20px}
+.area li{margin:4px 0}
+.proc{margin:10px 0 0}
+.proc b{font-family:"Inter Tight",sans-serif}
+.chips{display:flex;flex-wrap:wrap;gap:5px;margin-top:6px}
+.chip{font:13.5px/1.3 Inter,sans-serif;border:1px solid var(--rule);background:var(--soft);color:var(--ink);padding:3px 8px;cursor:pointer;min-height:28px;text-align:left}
+.chip:hover{border-color:var(--ink)}
+.chip i{font-style:normal;color:var(--mute);margin-right:5px}
+.chip.off{opacity:.62;text-decoration:line-through;text-decoration-color:var(--mute)}
+.chip.bug{border-color:var(--red);color:var(--red);background:transparent;cursor:default}
+.grp{margin-top:8px}
+.grp>span{font-size:13.5px;color:var(--mute);display:block;margin-top:8px}
+.inl{font:13px ui-monospace,Consolas,monospace;background:var(--soft);padding:0 4px;cursor:pointer;border:0;color:var(--ink)}
+.types{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,17em),1fr));gap:18px}
+.types table td:first-child{width:62%}
+.bar{height:6px;background:var(--ink);margin-top:4px;min-width:2px}
+.tabs{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:12px}
+.tabs button{font:500 15px Inter,sans-serif;min-height:44px;padding:0 14px;border:2px solid var(--ink);background:var(--panel);color:var(--ink);cursor:pointer}
+.tabs button[aria-selected=true]{background:var(--ink);color:var(--panel)}
+.ref tbody tr{cursor:pointer}
+.ref tbody tr:hover{background:var(--soft)}
+#tabbody table.ref{min-width:940px}
+#tabbody .ref td:first-child{min-width:15em}
+.tag{font-size:12.5px;padding:1px 6px;border:1px solid var(--rule);white-space:nowrap}
+.tag.red{border-color:var(--red);color:var(--red)}
+.obs{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,24em),1fr));gap:14px}
+.obs article h3{font-size:19px;margin:6px 0}
+.obs article p{margin:0}
+.kind{font-size:13px;font-weight:600;padding:2px 8px;background:var(--ink);color:var(--panel)}
+.kind.risk,.kind.privacy{background:var(--red);color:#fff}
+dl.gl{display:grid;grid-template-columns:max-content minmax(0,1fr);gap:6px 18px;margin:0}
+dl.gl dt{font-weight:600}
+dl.gl dd{margin:0}
+dialog{width:min(980px,96vw);max-height:90vh;border:2px solid var(--ink);padding:0;background:var(--panel);color:var(--ink)}
+dialog::backdrop{background:rgba(0,0,0,.45)}
+.dh{display:flex;gap:12px;align-items:start;justify-content:space-between;padding:16px 20px;border-bottom:2px solid var(--ink);position:sticky;top:0;background:var(--panel)}
+.dh h3{font-size:24px}
+.dh small{display:block;color:var(--mute);font-size:14px;margin-top:4px}
+.db{padding:6px 20px 20px}
+.close{font:600 15px Inter,sans-serif;min-height:44px;min-width:44px;border:2px solid var(--ink);background:var(--panel);color:var(--ink);cursor:pointer}
+.kv{display:grid;grid-template-columns:max-content minmax(0,1fr);gap:4px 16px;margin:10px 0}
+.kv dt{color:var(--mute)}
+.kv dd{margin:0}
+.foot{font-size:14px;color:var(--mute)}
+.glance{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,26em),1fr));gap:18px}
+.glance h3{font-size:19px;margin:0 0 8px}
+.meter{height:10px;background:var(--soft);border:1px solid var(--rule);margin:4px 0 2px}
+.meter i{display:block;height:100%;background:var(--ink)}
+.meter.hot i{background:var(--red)}
+.cnt td:first-child{width:55%}
+.cnt .bar{height:5px}
+.loading{font-size:15px;color:var(--mute)}
+@media(max-width:860px){.top,.two{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:600px){table{font-size:13px}th,td{padding:6px 4px}.figs{grid-template-columns:repeat(2,minmax(0,1fr))}#q{width:100%;margin:4px 0 0}dl.gl,.kv{grid-template-columns:minmax(0,1fr)}}
+@media(prefers-reduced-motion:no-preference){.chip,.tabs button{transition:background .15s,border-color .15s}}
+</style>
+</head>
+<body>
+<div class="band"><div class="wrap">
+  <div class="top">
+    <div>
+      <h1 id="title">What this Salesforce org does, and what it's built from</h1>
+      <p class="lede" id="lede">A catalogue of functions and customizations, read from the org's metadata.</p>
+      <p class="asof" id="asof"></p>
+    </div>
+    <div class="figs" id="figs"></div>
+  </div>
+  <div class="sheet map">
+    <p id="mapnote">Where the build sits: each functional area against the kinds of customization it uses. Darker cells hold more. Click an area to read it.</p>
+    <div class="scroll"><table class="m" id="map"><tbody><tr><td class="loading" id="loading">Loading the catalogue…</td></tr></tbody></table></div>
+  </div>
+</div></div>
+
+<nav class="sec" aria-label="Sections"><div class="wrap">
+  <a href="#org" id="nav-org" hidden>The org</a><a href="#functions">Functions</a><a href="#types">Customization types</a><a href="#reference">Reference</a><a href="#notes">Things to know</a><a href="#glossary">Glossary</a>
+  <input id="q" type="search" placeholder="Find a flow, object, field…" aria-label="Search the catalogue">
+</div></nav>
+
+<div class="band" id="search-band" hidden><div class="wrap"><div class="sheet"><h2>Search results</h2><div class="results scroll" id="results"></div></div></div></div>
+
+<section class="band" id="org" hidden><div class="wrap">
+  <h2>The org at a glance</h2>
+  <p class="lede" id="org-lede" style="margin:0 0 16px"></p>
+  <div class="glance" id="glance"></div>
+</div></section>
+
+<section class="band" id="functions"><div class="wrap">
+  <h2>Functions by area</h2>
+  <p class="lede" style="margin:0 0 16px">What each part of the org does, how users reach it and the components behind each process. Crossed-out chips are inactive or earlier designs; red chips are known issues.</p>
+  <div class="areas" id="areas"></div>
+</div></section>
+
+<section class="band" id="types" style="padding-top:0"><div class="wrap">
+  <h2>Customization types</h2>
+  <div class="types" id="typegrid"></div>
+</div></section>
+
+<section class="band" id="reference" style="padding-top:0"><div class="wrap">
+  <h2>Reference</h2>
+  <div class="tabs" role="tablist" id="tabs"></div>
+  <div class="sheet"><div class="scroll" id="tabbody"></div></div>
+</div></section>
+
+<section class="band" id="notes" style="padding-top:0"><div class="wrap">
+  <h2>Things to know across the org</h2>
+  <div class="obs" id="obs"></div>
+</div></section>
+
+<section class="band" id="glossary" style="padding-top:0"><div class="wrap">
+  <div class="sheet"><h2>Glossary</h2><dl class="gl" id="gl"></dl></div>
+  <p class="foot" id="foot"></p>
+</div></section>
+
+<dialog id="dlg" aria-labelledby="dlg-title"><div class="dh"><div><h3 id="dlg-title"></h3><small id="dlg-sub"></small></div><button class="close" id="dlg-close" aria-label="Close">✕</button></div><div class="db" id="dlg-body"></div></dialog>
+
+<script>
+{
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const fmt = n => Number(n).toLocaleString('en-US');
+let D = null; const byRef = new Map();
+
+const TYPE_LABEL = { object: 'object', field: 'field', flow: 'flow', apex: 'Apex', lwc: 'LWC', aura: 'Aura', vf: 'Visualforce', external: 'package', action: 'action', page: 'page', layout: 'layout', app: 'app', tab: 'tab', gvs: 'picklist', profile: 'profile', permset: 'permission set', 'duplicate-rule': 'duplicate rule', 'report-type': 'report type', 'report-folder': 'reports', dashboard: 'dashboard', package: 'package', prompt: 'prompt', static: 'static resource', rollups: 'rollups' };
+const kindOf = ref => ref.slice(0, ref.indexOf(':'));
+const nameOf = ref => ref.slice(ref.indexOf(':') + 1);
+
+async function load() {
+  const res = await fetch('data.json');
+  if (!res.ok) throw new Error('data.json: ' + res.status);
+  const reader = res.body && res.body.getReader ? res.body.getReader() : null;
+  if (!reader) return res.json();
+  const parts = []; let got = 0;
+  for (;;) { const { done, value } = await reader.read(); if (done) break; parts.push(value); got += value.length; $('loading').textContent = `Loading the catalogue… ${Math.round(got / 1024)} KB`; }
+  const all = new Uint8Array(got); let o = 0; for (const p of parts) { all.set(p, o); o += p.length; }
+  return JSON.parse(new TextDecoder().decode(all));
+}
+
+function index() {
+  const put = (ref, item, label) => byRef.set(ref, { ref, item, label: label || nameOf(ref) });
+  for (const o of D.objects) { put(`object:${o.name}`, o, o.label ? `${o.label} (${o.name})` : o.name); for (const f of o.fields) put(`field:${o.name}.${f.name}`, { ...f, object: o.name }, `${o.label || o.name} › ${f.label}`); }
+  for (const f of D.flows) put(`flow:${f.name}`, f, f.label);
+  for (const a of D.apex) put(`apex:${a.name}`, a);
+  for (const l of D.lwc) put(`lwc:${l.name}`, l, l.label || l.name);
+  for (const a of D.aura) put(`aura:${a.name}`, a);
+  for (const v of D.visualforce) put(`vf:${v.name}`, v, v.label);
+  for (const e of D.external) put(`external:${e.name}`, e);
+  for (const q of D.quickActions) put(`action:${q.name}`, q, `${q.label || q.name} (${q.name})`);
+  for (const p of D.flexipages) put(`page:${p.name}`, p, p.label || p.name);
+  for (const l of D.layouts) put(`layout:${l.name}`, l);
+  for (const a of D.apps) put(`app:${a.name}`, a, a.label);
+  for (const t of D.tabs) put(`tab:${t.name}`, t);
+  for (const g of D.globalValueSets) put(`gvs:${g.name}`, g, g.label || g.name);
+  for (const p of D.profiles) put(`profile:${p.name}`, p);
+  for (const p of D.permissionSets) put(`permset:${p.name}`, p, p.label);
+  for (const d of D.duplicateRules) put(`duplicate-rule:${d.name}`, d, d.label);
+  for (const r of D.reportTypes) put(`report-type:${r.name}`, r, r.label);
+  const folders = {}; for (const r of D.reports) { const f = r.folder.split('/')[0]; (folders[f] = folders[f] || []).push(r); }
+  for (const [f, rs] of Object.entries(folders)) put(`report-folder:${f}`, { name: f, reports: rs }, `${f.replace('$public', ' (public)')} reports`);
+  for (const d of D.dashboards) put(`dashboard:${d.path}`, d, d.title);
+  for (const p of D.installedPackages) put(`package:${p.namespace}`, p, `${p.namespace} ${p.version}`);
+  for (const s of D.staticResources) put(`static:${s.name}`, s);
+  put('rollups:npsp', { name: 'NPSP customizable rollups', items: D.npspRollups }, 'NPSP rollups');
+}
+
+const isOff = ref => {
+  const k = kindOf(ref), it = byRef.get(ref)?.item;
+  if (!it) return false;
+  if (k === 'flow') return !it.active;
+  if (k === 'lwc' || k === 'aura') return !(it.usedBy || []).length;
+  if (k === 'page') return it.origin === 'org' && !(it.usedBy || []).length && !['UtilityBar', 'HomePage'].includes(it.type) || /test_only/.test(it.name);
+  return false;
+};
+const chip = ref => { const e = byRef.get(ref); return `<button class="chip${isOff(ref) ? ' off' : ''}" data-ref="${esc(ref)}"><i>${esc(TYPE_LABEL[kindOf(ref)] || kindOf(ref))}</i>${esc(e ? e.label : nameOf(ref))}</button>`; };
+const prose = s => esc(s).replace(/\[\[([^\]]+)\]\]/g, (_, r) => `<button class="inl" data-ref="${esc(r)}">${esc(byRef.get(r)?.label || nameOf(r))}</button>`);
+
+function header() {
+  const F = D.functions, inv = D;
+  const active = inv.flows.filter(f => f.active).length;
+  const t = n => inv.types.find(x => x.type === n)?.count ?? 0;
+  const orgName = D.org && D.org.organization ? D.org.organization.name : '';
+  $('title').textContent = F.headline || F.title || `${orgName || 'This org'} runs on ${active} active flows`;
+  document.title = `${orgName ? orgName + ' ' : ''}Salesforce catalogue`;
+  $('lede').innerHTML = prose(F.summary);
+  const kind = D.org && D.org.organization ? (D.org.organization.isSandbox ? 'Sandbox' : 'Production') : 'Org';
+  $('asof').textContent = `${kind} metadata as of ${inv.source.asOf}${inv.source.apiVersion ? `, API ${inv.source.apiVersion}` : ''}. Built from metadata${D.org && D.org.counts ? ' and aggregate record counts' : ''}; no records were read.`;
+  $('figs').innerHTML = [['hot', active, `active flows (${inv.flows.length} in all)`], ['', t('Custom objects'), 'custom objects'], ['', t('Custom fields'), 'custom fields'], ['', t('Apex classes'), 'Apex classes (plus tests)'], ['', t('Lightning web components'), 'Lightning web components'], ['', t('Apex triggers'), 'Apex triggers']]
+    .map(([c, n, l]) => `<div class="${c}"><b>${fmt(n)}</b><span>${esc(l)}</span></div>`).join('');
+}
+
+function areaStats(a) {
+  const mine = ref => D.areaOf[ref] === a.id;
+  const objs = D.objects.filter(o => mine(`object:${o.name}`));
+  const flows = D.flows.filter(f => mine(`flow:${f.name}`));
+  const reports = D.reports.filter(r => mine(`report-folder:${r.folder.split('/')[0]}`)).length;
+  return {
+    objects: objs.length, fields: objs.reduce((s, o) => s + o.fields.length, 0),
+    active: flows.filter(f => f.active).length, inactive: flows.filter(f => !f.active).length,
+    actions: D.quickActions.filter(q => mine(`action:${q.name}`)).length,
+    pages: D.flexipages.filter(p => mine(`page:${p.name}`)).length,
+    code: [...D.apex.map(x => `apex:${x.name}`), ...D.lwc.map(x => `lwc:${x.name}`), ...D.aura.map(x => `aura:${x.name}`)].filter(mine).length,
+    reports, bugs: (a.issues || []).length,
+  };
+}
+function map() {
+  const cols = [['objects', 'Objects'], ['fields', 'Custom fields'], ['active', 'Active flows'], ['inactive', 'Inactive flows'], ['actions', 'Quick actions'], ['pages', 'Lightning pages'], ['code', 'Code'], ['reports', 'Reports'], ['bugs', 'Known issues']];
+  const rows = D.functions.areas.map(a => ({ a, s: areaStats(a) }));
+  if (!rows.length) { $('map').innerHTML = '<tbody><tr><td>Not studied yet: the functional areas come from studying the org. The org profile and the reference tables below are complete.</td></tr></tbody>'; return; }
+  const max = Object.fromEntries(cols.map(([k]) => [k, Math.max(1, ...rows.map(r => r.s[k]))]));
+  // The lead flow (functions.json "leadFlow"): the one most daily work runs through, marked red.
+  const leadFlow = D.functions.leadFlow;
+  const lead = leadFlow ? rows.find(r => D.areaOf[`flow:${leadFlow}`] === r.a.id) : null;
+  if (lead) $('mapnote').textContent = `Where the build sits: each functional area against the kinds of customization it uses. Darker cells hold more; the red mark is the area of ${byRef.get(`flow:${leadFlow}`)?.label || leadFlow}, the flow most daily work runs through. Click an area to read it.`;
+  $('map').innerHTML = `<thead><tr><th>Area</th>${cols.map(([, l]) => `<th class="n">${l}</th>`).join('')}</tr></thead><tbody>` +
+    rows.map(r => `<tr data-area="${esc(r.a.id)}" class="${r === lead ? 'lead' : ''}"><td>${esc(r.a.name)}</td>${cols.map(([k]) => {
+      const v = r.s[k]; const p = v ? Math.round(10 + 60 * v / max[k]) : 0;
+      const bg = k === 'bugs' ? `color-mix(in srgb, var(--red) ${p}%, transparent)` : `color-mix(in srgb, var(--heat) ${p}%, transparent)`;
+      return `<td class="n" style="background:${v ? bg : 'transparent'};${p > 45 ? 'color:var(--panel)' : ''}"><span>${v ? fmt(v) : '·'}</span></td>`;
+    }).join('')}</tr>`).join('') + '</tbody>';
+}
+
+function areas() {
+  const groups = [['objects', 'Objects'], ['automation', 'Automation'], ['code', 'Code'], ['ui', 'Screens, pages and actions'], ['reports', 'Reports'], ['valueSets', 'Picklists'], ['legacy', 'Inactive or earlier designs']];
+  $('areas').innerHTML = D.functions.areas.map(a => `
+  <article class="sheet area" id="area-${esc(a.id)}">
+    <h3>${esc(a.name)}</h3>
+    <p class="sum">${prose(a.summary)}</p>
+    ${a.users ? `<p class="who"><b>Who uses it:</b> ${prose(a.users)}</p>` : ''}
+    <div class="two">
+      <div>
+        ${(a.entryPoints || []).length ? `<h4>Where users start</h4><ul>${a.entryPoints.map(e => `<li><b>${esc(e.label)}</b>: ${prose(e.how)}${e.refs ? `<div class="chips">${e.refs.map(chip).join('')}</div>` : ''}</li>`).join('')}</ul>` : ''}
+        ${(a.processes || []).map(p => `<div class="proc"><h4>${esc(p.name)}</h4>${p.summary ? `<p style="margin:0 0 4px">${prose(p.summary)}</p>` : ''}<ol>${(p.steps || []).map(s => `<li>${prose(s)}</li>`).join('')}</ol>${p.refs ? `<div class="chips">${p.refs.map(chip).join('')}</div>` : ''}</div>`).join('')}
+      </div>
+      <div>
+        <h4>Components</h4>
+        ${groups.filter(([k]) => (a[k] || []).length).map(([k, l]) => `<div class="grp"><span>${l}</span><div class="chips">${a[k].map(chip).join('')}</div></div>`).join('')}
+        ${(a.issues || []).length ? `<div class="grp"><span>Known issues</span><div class="chips">${a.issues.map(i => `<span class="chip bug">${esc(i)}</span>`).join('')}</div></div>` : ''}
+        ${(a.notes || []).length ? `<h4 class="r">Things to know</h4><ul>${a.notes.map(n => `<li>${prose(n)}</li>`).join('')}</ul>` : ''}
+      </div>
+    </div>
+  </article>`).join('');
+}
+
+function types() {
+  const groups = [...new Set(D.types.map(t => t.group))];
+  $('typegrid').innerHTML = groups.map(g => {
+    const rows = D.types.filter(t => t.group === g); const max = Math.max(1, ...rows.map(r => r.count));
+    return `<div class="sheet"><h3 style="margin-bottom:8px">${esc(g)}</h3><table><tbody>${rows.map(t => `<tr><td>${esc(t.type)}${t.detail ? `<div style="font-size:13.5px;color:var(--mute)">${esc(t.detail)}</div>` : ''}<div class="bar" style="width:${Math.max(1, Math.round(100 * Math.log10(1 + t.count) / Math.log10(1 + max)))}%;${t.count ? '' : 'opacity:.2'}"></div></td><td class="n" style="font:600 20px 'Inter Tight',sans-serif">${fmt(t.count)}</td></tr>`).join('')}</tbody></table></div>`;
+  }).join('');
+}
+
+// ---------- reference tables ----------
+const areaName = ref => { const id = D.areaOf[ref]; const a = D.functions.areas.find(x => x.id === id); return a ? a.name : ''; };
+const table = (head, rows) => `<table class="ref"><thead><tr>${head.map(h => `<th${/^#/.test(h) ? ' class="n"' : ''}>${esc(h.replace(/^#/, ''))}</th>`).join('')}</tr></thead><tbody>${rows.join('')}</tbody></table>`;
+const tr = (ref, cells) => `<tr data-ref="${esc(ref)}">${cells.map(c => (typeof c === 'number' ? `<td class="n">${fmt(c)}</td>` : `<td>${c}</td>`)).join('')}</tr>`;
+const flowState = f => f.active ? (f.repoIsRunningVersion === false ? `<span class="tag red">v${f.activeVersion} runs; repo has a draft</span>` : 'active') : `<span class="tag">${esc(f.status)}</span>`;
+const TABS = {
+  Flows: () => table(['Flow', 'Kind', 'State', 'Started by', 'Writes', 'Area'], D.flows.map(f => tr(`flow:${f.name}`, [`${esc(f.label)}<div class="mono" style="color:var(--mute)">${esc(f.name)}</div>`, esc(f.kind), flowState(f), esc((f.launchedBy || []).join('; ')) || '<span style="color:var(--mute)">nothing in the metadata</span>', esc([...new Set([...f.objects.create, ...f.objects.update, ...f.objects.delete].filter(x => x !== '?'))].join(', ')), esc(areaName(`flow:${f.name}`))]))),
+  Objects: () => {
+    const counts = new Map(((D.org && D.org.recordCounts) || []).map(r => [r.object, r.count]));
+    const rec = counts.size ? o => [counts.get(o.name) || 0] : () => [];
+    return table(['Object', ...(counts.size ? ['#Records'] : []), '#Custom fields', '#Referenced nowhere', 'Record types', 'Sharing', 'Runs on save', 'Area'], D.objects.filter(o => o.origin !== 'managed').map(o => tr(`object:${o.name}`, [`${esc(o.label || o.name)}<div class="mono" style="color:var(--mute)">${esc(o.name)}</div>`, ...rec(o), o.fields.length, o.fields.filter(f => f.unreferenced).length, esc((o.recordTypes || []).filter(r => r.active).map(r => r.label || r.name).join(', ')), esc(o.sharingModel || ''), o.automation.triggeredFlows.filter(x => /active\)$/.test(x)).length, esc(areaName(`object:${o.name}`))])));
+  },
+  Code: () => table(['Component', 'Kind', 'Size', 'Uses', 'Used by', 'Area'], [
+    ...D.apex.map(a => tr(`apex:${a.name}`, [esc(a.name), a.isTest ? 'Apex test' : 'Apex class', `${a.lines} lines`, esc(a.soqlObjects.join(', ')), esc(a.usedBy.join('; ')), esc(areaName(`apex:${a.name}`))])),
+    ...D.lwc.map(l => tr(`lwc:${l.name}`, [esc(l.label || l.name), 'Lightning web component', `${l.lines} lines`, esc(l.apex.join(', ')), esc(l.usedBy.join('; ')) || '<span class="tag red">not used</span>', esc(areaName(`lwc:${l.name}`))])),
+    ...D.aura.map(a => tr(`aura:${a.name}`, [esc(a.name), 'Aura component', `${a.files} files`, esc(a.implements || ''), esc((a.usedBy || []).join('; ')) || '<span class="tag red">not used</span>', esc(areaName(`aura:${a.name}`))])),
+    ...D.visualforce.map(v => tr(`vf:${v.name}`, [esc(v.label || v.name), 'Visualforce page', '', '', '<span class="tag">not used</span>', esc(areaName(`vf:${v.name}`))])),
+    ...D.external.map(e => tr(`external:${e.name}`, [esc(e.name), `${esc(e.kind)} from a package`, '', '', esc(e.usedBy.join('; ')), esc(areaName(`external:${e.name}`))])),
+  ]),
+  'Quick actions': () => table(['Action', 'Type', 'Starts', 'Placed on', 'From', 'Area'], D.quickActions.filter(q => q.origin === 'org').map(q => tr(`action:${q.name}`, [`${esc(q.label || q.name)}<div class="mono" style="color:var(--mute)">${esc(q.name)}</div>`, esc(q.type), esc(q.flow || q.lwc || q.aura || q.targetObject || ''), esc(q.placedOn.join('; ')) || '<span class="tag">not placed</span>', esc(q.origin), esc(areaName(`action:${q.name}`))])).concat([`<tr><td colspan="6" style="color:var(--mute)">Plus ${D.quickActions.filter(q => q.origin !== 'org').length} actions from Salesforce and packages.</td></tr>`])),
+  'Lightning pages': () => table(['Page', 'Type', 'Object', 'Assigned as', 'Embedded flows', 'Area'], D.flexipages.filter(p => p.origin !== 'salesforce').map(p => tr(`page:${p.name}`, [`${esc(p.label || p.name)}<div class="mono" style="color:var(--mute)">${esc(p.name)}</div>`, esc(p.type), esc(p.object || ''), esc((p.usedBy || []).join('; ')) || '<span class="tag">not assigned</span>', esc(p.flows.join(', ')), esc(areaName(`page:${p.name}`)) || esc(p.origin)]))),
+  // Key objects (functions.json "keyObjects"): the objects whose access matters most, one column each.
+  Security: () => { const keys = (D.functions.keyObjects && D.functions.keyObjects.length ? D.functions.keyObjects : ['Account', 'Contact']).slice(0, 4); return table(['Profile', 'Licence', 'Default app', ...keys.map(k => D.objects.find(o => o.name === k)?.label || k), 'All data'], D.profiles.filter(p => p.custom || p.name === 'Admin').map(p => tr(`profile:${p.name}`, [esc(p.name), esc(p.license || ''), esc(p.defaultApp || ''), ...keys.map(k => esc(p.objectAccess[k] || '—')), p.modifyAllData ? '<span class="tag red">modify all</span>' : p.viewAllData ? 'view all' : '']))) +
+    '<p style="font-size:13.5px;color:var(--mute);margin:8px 0 18px">Access letters: R read, C create, E edit, D delete, V view all, M modify all.</p>' +
+    table(['Permission set', 'From', 'Permissions'], D.permissionSets.filter(p => p.origin !== 'salesforce').map(p => tr(`permset:${p.name}`, [esc(p.label || p.name), esc(p.origin), esc(p.userPermissions.join(', '))]))) +
+    '<h3 style="margin:18px 0 6px">Who sees which records</h3>' + table(['Object', 'Organisation-wide default'], D.objects.filter(o => o.origin === 'org' && o.objectType === 'object' || ['Account', 'Contact', 'Case', 'Opportunity'].includes(o.name)).map(o => tr(`object:${o.name}`, [esc(o.label || o.name), esc(o.sharingModel || '')]))); },
+  Reports: () => {
+    const folders = {}; for (const r of D.reports) { const f = r.folder.split('/')[0]; folders[f] = (folders[f] || 0) + 1; }
+    const base = {}; for (const r of D.reports) base[r.base] = (base[r.base] || 0) + 1;
+    return table(['Folder', '#Reports', 'Area'], Object.entries(folders).sort((a, b) => b[1] - a[1]).map(([f, n]) => tr(`report-folder:${f}`, [esc(f.replace('$public', ' (public)')), n, esc(areaName(`report-folder:${f}`))]))) +
+      '<h3 style="margin:18px 0 6px">What the reports read</h3>' + table(['Base object or report type', '#Reports'], Object.entries(base).sort((a, b) => b[1] - a[1]).map(([b, n]) => `<tr><td>${esc(b)}</td><td class="n">${n}</td></tr>`)) +
+      '<h3 style="margin:18px 0 6px">Dashboards</h3>' + table(['Dashboard', 'Folder', '#Reports'], D.dashboards.map(d => tr(`dashboard:${d.path}`, [esc(d.title), esc(d.folder), (d.reports || []).length]))) +
+      '<h3 style="margin:18px 0 6px">Custom report types</h3>' + table(['Report type', 'Based on', 'Area'], D.reportTypes.map(r => tr(`report-type:${r.name}`, [esc(r.label), esc(r.baseObject), esc(areaName(`report-type:${r.name}`))])));
+  },
+  Picklists: () => table(['Global value set', '#Values', 'Area'], D.globalValueSets.map(g => tr(`gvs:${g.name}`, [esc(g.label || g.name), g.values, esc(areaName(`gvs:${g.name}`))]))),
+};
+let tab = 'Flows';
+function tabs() {
+  $('tabs').innerHTML = Object.keys(TABS).map(k => `<button role="tab" id="tab-${esc(k.replace(/\s/g, '-'))}" aria-selected="${k === tab}" data-tab="${esc(k)}">${esc(k)}</button>`).join('');
+  $('tabbody').innerHTML = TABS[tab]();
+}
+
+function notes() {
+  const order = ['risk', 'privacy', 'portability', 'cleanup', 'info'];
+  const label = { risk: 'Risk', privacy: 'Privacy', portability: 'Sandboxes', cleanup: 'Cleanup', info: 'Worth knowing' };
+  $('obs').innerHTML = [...D.functions.observations].sort((a, b) => order.indexOf(a.kind) - order.indexOf(b.kind)).map(o => `<article class="sheet"><span class="kind ${esc(o.kind)}">${esc(label[o.kind] || o.kind)}</span><h3>${esc(o.title)}</h3><p>${prose(o.detail)}</p>${o.refs ? `<div class="chips">${o.refs.map(chip).join('')}</div>` : ''}</article>`).join('');
+  $('gl').innerHTML = D.functions.glossary.map(g => `<dt>${esc(g.term)}</dt><dd>${prose(g.meaning)}</dd>`).join('');
+  const priv = D.functions.privateValueSets || [];
+  $('foot').innerHTML = `Generated by Hinziel's <code>salesforce-org-discovery</code> skill from <code>org.json</code> (the org profile), <code>inventory.json</code> (facts, from metadata) and <code>functions.json</code> (how it works).${priv.length ? ` Picklists whose values are people's or businesses' names (${esc(priv.join(', '))}) are shown without their values.` : ''}`;
+}
+
+// ---------- the org at a glance (org.json, from discover.js) ----------
+function glance() {
+  const o = D.org; if (!o) return;
+  $('org').hidden = false; $('nav-org').hidden = false;
+  const g = o.organization || {}, s = o.storage || {};
+  $('org-lede').textContent = `${g.name || o.target}: ${g.edition || 'edition unknown'}${g.isSandbox ? ' sandbox' : ''}, discovered ${o.discoveredOn} (org ID ${o.identity.orgId}).`;
+  const meter = (label, m, unit = ' MB') => { if (!m) return ''; const p = m.max ? Math.min(100, Math.round(100 * m.used / m.max)) : 0; return `<div style="margin-top:10px"><b>${esc(label)}</b>: ${fmt(m.used)} of ${fmt(m.max)}${unit} (${p}%)<div class="meter${p > 80 ? ' hot' : ''}"><i style="width:${p}%"></i></div></div>`; };
+  const feats = o.features ? Object.entries(o.features).filter(([, v]) => v === true).map(([k]) => ({ personAccounts: 'Person Accounts', multiCurrency: 'multiple currencies', experienceCloud: 'Experience Cloud', knowledge: 'Knowledge', territories: 'territory management' }[k] || k)) : null;
+  const cards = [];
+  cards.push(`<div class="sheet"><h3>Edition and settings</h3>${kv([['Edition', esc(g.edition || '')], ['Kind', g.isSandbox === undefined ? '' : g.isSandbox ? 'sandbox' : 'production'], ['Instance', esc(g.instance || '')], ['Created', esc(g.created || '')], ['Trial ends', esc(g.trialExpires || '')], ['Namespace', esc(g.namespace || '')], ['Locale', esc([g.locale, g.timeZone].filter(Boolean).join(', '))], ['Features', feats ? (feats.length ? esc(feats.join(', ')) : 'none of those checked') : ''], ['API version', esc(o.apiVersion)]])}</div>`);
+  if (s.dataMB || s.fileMB) {
+    const est = o.estimate ? `<p style="font-size:14px;color:var(--mute);margin:10px 0 0">${fmt(o.estimate.records)} business-data records in ${fmt(o.estimate.objects)} objects, about ${fmt(o.estimate.approxMB)} MB at 2 KB each. ${esc(o.estimate.note)}</p>` : '';
+    cards.push(`<div class="sheet"><h3>Storage</h3>${meter('Data', s.dataMB)}${meter('Files', s.fileMB)}${meter('API requests in the last 24 hours', s.dailyApiRequests, '')}${est}</div>`);
+  }
+  if (o.licences) cards.push(`<div class="sheet"><h3>User licences</h3>${table(['Licence', '#Used', '#Total'], o.licences.map(l => `<tr><td>${esc(l.name)}</td><td class="n">${fmt(l.used)}</td><td class="n">${fmt(l.total)}</td></tr>`))}${o.activeUsersByProfile ? `<h3 style="margin:16px 0 6px">Active users by profile</h3>${table(['Profile', '#Users'], o.activeUsersByProfile.map(u => `<tr><td>${esc(u.profile)}</td><td class="n">${fmt(u.users)}</td></tr>`))}` : ''}</div>`);
+  if (o.packages) cards.push(`<div class="sheet" style="grid-column:1/-1"><h3>Installed packages</h3><div class="scroll">${table(['Package', 'Namespace', 'Version', 'Version ID (04t)'], o.packages.map(p => `<tr><td>${esc(p.name)}</td><td class="mono">${esc(p.namespace || '—')}</td><td>${esc(p.version)}${p.versionName ? `<div style="font-size:13px;color:var(--mute)">${esc(p.versionName)}</div>` : ''}</td><td class="mono">${esc(p.versionId)}</td></tr>`))}</div><p style="font-size:13.5px;color:var(--mute);margin:8px 0 0">A scratch org or empty sandbox needs these, by version ID and in dependency order, before the metadata deploys.</p></div>`);
+  if (o.sandboxes) cards.push(`<div class="sheet"><h3>Sandboxes</h3>${o.sandboxes.length ? table(['Sandbox', 'Type', 'Description'], o.sandboxes.map(x => `<tr><td>${esc(x.name)}</td><td>${esc(x.type)}</td><td>${esc(x.description || '')}</td></tr>`)) : '<p>None.</p>'}</div>`);
+  if (o.recordCounts) {
+    const data = o.recordCounts.filter(r => r.kind !== 'system'), sys = o.recordCounts.length - data.length;
+    const top = data.slice(0, 15), max = Math.max(1, ...top.map(r => r.count));
+    cards.push(`<div class="sheet"><h3>Largest objects by records</h3><table class="cnt"><tbody>${top.map(r => `<tr${byRef.has(`object:${r.object}`) ? ` data-ref="object:${esc(r.object)}" style="cursor:pointer"` : ''}><td class="mono">${esc(r.object)}<div class="bar" style="width:${Math.max(1, Math.round(100 * r.count / max))}%"></div></td><td class="n">${fmt(r.count)}</td></tr>`).join('')}</tbody></table><p style="font-size:13.5px;color:var(--mute);margin:8px 0 0">Business data only: custom objects and the standard CRM objects. ${fmt(sys)} system objects (permissions, audit trail, file bodies, history) also hold records but don't count toward data storage. Counts are Salesforce's periodic estimates.</p></div>`);
+  }
+  if (o.notes && o.notes.length) cards.push(`<div class="sheet"><h3>Not available to this user</h3><ul style="margin:0;padding-left:20px">${o.notes.map(n => `<li>${esc(n)}</li>`).join('')}</ul></div>`);
+  $('glance').innerHTML = cards.join('');
+}
+
+// ---------- detail view ----------
+const list = a => (a && a.length ? a.map(esc).join(', ') : '—');
+const refsBy = (kind, names) => (names || []).map(n => byRef.has(`${kind}:${n}`) ? `<button class="inl" data-ref="${esc(kind)}:${esc(n)}">${esc(n)}</button>` : esc(n)).join(', ') || '—';
+const kv = pairs => `<dl class="kv">${pairs.filter(p => p[1] !== undefined && p[1] !== '' && p[1] !== '—').map(([k, v]) => `<dt>${esc(k)}</dt><dd>${v}</dd>`).join('')}</dl>`;
+const usedIn = ref => { const a = D.functions.areas.filter(x => JSON.stringify(x).includes(`"${ref}"`) || JSON.stringify(x).includes(`[[${ref}]]`)); return a.map(x => `<a href="#area-${esc(x.id)}" data-close>${esc(x.name)}</a>`).join(', '); };
+const flowRef = s => esc(s).replace(/(subflow of|action in) (\w+)/g, (m, w, n) => `${w} <button class="inl" data-ref="flow:${n}">${n}</button>`);
+function detail(ref) {
+  const e = byRef.get(ref); if (!e) return;
+  const k = kindOf(ref), it = e.item; let sub = TYPE_LABEL[k] || k, body = '';
+  if (k === 'object') {
+    sub = `${it.objectType === 'platformEvent' ? 'platform event' : 'object'} · ${it.name} · ${it.origin}`;
+    const fieldRows = it.fields.map(f => `<tr data-ref="field:${esc(it.name)}.${esc(f.name)}"><td>${esc(f.label)}<div class="mono" style="color:var(--mute)">${esc(f.name)}</div></td><td>${esc(f.type)}${f.referenceTo ? ' → ' + esc(f.referenceTo) : ''}${f.formula ? ' <span class="tag">formula</span>' : ''}${f.summary ? ' <span class="tag">roll-up</span>' : ''}</td><td class="n">${f.refs ? f.refs.ui : ''}</td><td class="n">${f.refs ? f.refs.logic : ''}</td><td class="n">${f.refs ? f.refs.reports : ''}</td><td>${f.unreferenced ? '<span class="tag red">nowhere</span>' : ''}</td></tr>`).join('');
+    body = kv([['Area', usedIn(ref)], ['Sharing', esc(it.sharingModel || '')], ['Record types', list((it.recordTypes || []).map(r => `${r.label || r.name}${r.active ? '' : ' (inactive)'}`))], ['Runs on save', it.automation.triggeredFlows.map(flowRef).join('<br>') || '—'], ['Created by', refsBy('flow', it.automation.createdBy)], ['Updated by', refsBy('flow', it.automation.updatedBy)], ['Read by', refsBy('flow', it.automation.readBy)], ['Apex', refsBy('apex', it.automation.apex)], ['Quick actions', refsBy('action', it.ui.quickActions)], ['Lightning pages', refsBy('page', it.ui.pages)], ['Layouts', list(it.ui.layouts)], ['Reports based on it', it.ui.reports ? fmt(it.ui.reports) : '—'], ['Looked up by', refsBy('object', it.referencedBy)], ['Validation rules', list((it.validationRules || []).map(v => `${v.name}${v.active ? '' : ' (inactive)'}`))]]) +
+      `<h4>${fmt(it.fields.length)} custom fields${it.standardFields ? ` (plus ${fmt(it.standardFields)} standard)` : ''}</h4><div class="scroll"><table class="ref"><thead><tr><th>Field</th><th>Type</th><th class="n">Pages</th><th class="n">Logic</th><th class="n">Reports</th><th></th></tr></thead><tbody>${fieldRows}</tbody></table></div><p style="font-size:13.5px;color:var(--mute)">Counts are files that mention the field: pages and layouts, logic (flows, formulas, code, rules), reports and list views.</p>`;
+  } else if (k === 'field') {
+    sub = `field · ${it.object}.${it.name}`;
+    body = kv([['Type', esc(it.type) + (it.referenceTo ? ' → ' + esc(it.referenceTo) : '')], ['Picklist', it.globalValueSet ? refsBy('gvs', [it.globalValueSet]) : it.values ? `${it.values} values` : ''], ['Controlled by', esc(it.controllingField || '')], ['Formula', it.formula ? `<code>${esc(it.formula)}</code>` : ''], ['Roll-up', esc(it.summary || '')], ['Help text', esc(it.help || '')], ['Required', it.required ? 'yes' : ''], ['Mentioned in', it.refs ? `${it.refs.ui} page/layout files, ${it.refs.logic} logic files, ${it.refs.reports} reports or list views` : ''], ['Object', `<button class="inl" data-ref="object:${esc(it.object)}">${esc(it.object)}</button>`]]);
+  } else if (k === 'flow') {
+    sub = `${it.kind} · ${it.name}`;
+    const t = it.trigger || {};
+    body = kv([['Area', usedIn(ref)], ['State', flowState(it)], ['Started by', (it.launchedBy || []).map(flowRef).join('<br>') || 'nothing in the metadata'], ['Runs when', t.object ? esc(`${t.recordTriggerType || ''} on ${t.object}, ${t.type === 'RecordBeforeSave' ? 'before save' : t.type === 'RecordBeforeDelete' ? 'before delete' : t.type === 'PlatformEvent' ? 'when the event is published' : 'after save'}`) : esc(t.schedule || '')], ['Entry conditions', t.filters ? esc(`${t.filters.join(' · ')}${t.filterLogic && !/^(and|or)$/.test(t.filterLogic) ? ' [' + t.filterLogic + ']' : ''}`) : esc(t.filterFormula || '')], ['Reads', refsBy('object', it.objects.read)], ['Creates', refsBy('object', it.objects.create)], ['Updates', refsBy('object', it.objects.update)], ['Deletes', refsBy('object', it.objects.delete)], ['Subflows', refsBy('flow', it.subflows)], ['Actions', list((it.actions || []).map(a => `${a.type}: ${a.name}`))], ['Screen components', list(it.screenComponents)], ['Screens', list(it.screenLabels)], ['Elements', esc(Object.entries(it.elements || {}).map(([a, b]) => `${b} ${a}`).join(', '))], ['Record IDs written in', list(it.hardcodedIds)], ['Links to other orgs', list(it.hardcodedUrls)], ['Publishes', refsBy('object', it.publishes)], ['API version', esc(it.apiVersion)]]);
+  } else if (k === 'apex') {
+    body = kv([['Area', usedIn(ref)], ['Lines', fmt(it.lines)], ['Test class', it.isTest ? 'yes' : 'no'], ['Sharing', esc(it.sharing)], ['Entry points', list(it.entryPoints)], ['Queries', refsBy('object', it.soqlObjects)], ['DML', list(it.dml)], ['Used by', list(it.usedBy)], ['API version', esc(it.apiVersion)]]);
+  } else if (k === 'lwc' || k === 'aura' || k === 'vf') {
+    body = kv([['Area', usedIn(ref)], ['Targets', list(it.targets)], ['Implements', esc(it.implements || '')], ['Apex', list(it.apex)], ['Child components', list(it.children)], ['Used by', list(it.usedBy)], ['Size', it.lines ? `${it.lines} lines` : ''], ['API version', esc(it.apiVersion || '')]]);
+  } else if (k === 'external') {
+    sub = 'from an installed package, not in the repo';
+    body = kv([['Area', usedIn(ref)], ['Kind', esc(it.kind)], ['Used by', list(it.usedBy)]]);
+  } else if (k === 'action') {
+    body = kv([['Area', usedIn(ref)], ['Type', esc(it.type)], ['Object', esc(it.object || 'global')], ['Starts', it.flow ? refsBy('flow', [it.flow]) : it.lwc ? refsBy('lwc', [it.lwc]) : esc(it.targetObject || '')], ['Placed on', list(it.placedOn) === '—' ? 'not placed on any layout or page' : list(it.placedOn)], ['From', esc(it.origin)]]);
+  } else if (k === 'page') {
+    sub = `${it.type} · ${it.name}`;
+    body = kv([['Area', usedIn(ref)], ['Object', esc(it.object || '')], ['Assigned as', list(it.usedBy) === '—' ? 'not assigned in the metadata' : list(it.usedBy)], ['Embedded flows', refsBy('flow', it.flows)], ['Actions', list(it.actions)], ['Related lists', list(it.relatedLists)], ['Components', list(it.components)], ['Field instances', it.fields ? fmt(it.fields) : '']]);
+  } else if (k === 'gvs') {
+    body = kv([['Area', usedIn(ref)], ['Values', fmt(it.values)]]) + (it.private ? '<p>The values are people\'s or businesses\' names, so they are not shown here.</p>' : `<div class="chips">${(it.active || []).map(v => `<span class="chip" style="cursor:default">${esc(v)}</span>`).join('')}</div>`);
+  } else if (k === 'report-folder') {
+    body = table(['Report', 'Reads', 'Format'], it.reports.map(r => `<tr><td>${esc(r.name)}<div class="mono" style="color:var(--mute)">${esc(r.folder)}</div></td><td>${esc(r.base || r.reportType || '')}</td><td>${esc(r.format || '')}</td></tr>`));
+  } else if (k === 'rollups') {
+    body = table(['Rollup', 'Target', 'Active'], it.items.map(r => `<tr><td>${esc(r.label)}</td><td class="mono">${esc(r.target)}</td><td>${r.active ? 'yes' : 'no'}</td></tr>`));
+  } else if (k === 'profile') {
+    body = kv([['Licence', esc(it.license || '')], ['Custom', it.custom ? 'yes' : 'no'], ['Default app', esc(it.defaultApp || '')], ['Apps', list(it.apps)], ['View all data', it.viewAllData ? 'yes' : 'no'], ['Modify all data', it.modifyAllData ? 'yes' : 'no'], ['Object access', esc(Object.entries(it.objectAccess || {}).map(([o, a]) => `${o}: ${a}`).join(' · '))], ['Contact layouts', list((it.layouts || {}).Contact)]]);
+  } else {
+    body = kv(Object.entries(it).filter(([, v]) => typeof v !== 'object' || Array.isArray(v)).map(([a, b]) => [a, Array.isArray(b) ? list(b.map(x => typeof x === 'object' ? JSON.stringify(x) : x)) : esc(b)]));
+  }
+  $('dlg-title').textContent = e.label; $('dlg-sub').textContent = sub; $('dlg-body').innerHTML = body;
+  const d = $('dlg'); if (!d.open) { try { d.showModal(); } catch (err) { d.setAttribute('open', ''); } } else d.querySelector('.db').scrollTop = 0;
+}
+
+// ---------- search ----------
+function search(q) {
+  q = q.trim().toLowerCase();
+  $('search-band').hidden = !q;
+  if (!q) return;
+  const hits = [];
+  for (const [ref, e] of byRef) {
+    const hay = `${ref} ${e.label}`.toLowerCase();
+    if (hay.includes(q)) hits.push([ref, e]);
+    if (hits.length > 400) break;
+  }
+  const rank = r => ['object', 'flow', 'action', 'page', 'apex', 'lwc', 'field'].indexOf(kindOf(r)) + 1 || 9;
+  hits.sort((a, b) => rank(a[0]) - rank(b[0]) || a[1].label.localeCompare(b[1].label));
+  $('results').innerHTML = hits.length ? table(['Kind', 'Name', 'Area'], hits.slice(0, 200).map(([ref, e]) => tr(ref, [esc(TYPE_LABEL[kindOf(ref)] || kindOf(ref)), `${esc(e.label)}<div class="mono" style="color:var(--mute)">${esc(nameOf(ref))}</div>`, esc(areaName(ref) || (kindOf(ref) === 'field' ? areaName(`object:${e.item.object}`) : ''))]))) + (hits.length > 200 ? `<p class="foot">Showing 200 of ${hits.length}+; narrow the search.</p>` : '') : '<p>Nothing matches.</p>';
+}
+
+// ---------- events ----------
+document.addEventListener('click', ev => {
+  const close = ev.target.closest('[data-close]'); if (close && $('dlg').open) $('dlg').close();
+  const r = ev.target.closest('[data-ref]'); if (r) { ev.preventDefault(); detail(r.dataset.ref); return; }
+  const a = ev.target.closest('tr[data-area]'); if (a) { location.hash = 'area-' + a.dataset.area; return; }
+  const t = ev.target.closest('[data-tab]'); if (t) { tab = t.dataset.tab; tabs(); try { localStorage.setItem('sf-cat-tab', tab); } catch (err) {} }
+});
+$('dlg-close').addEventListener('click', () => $('dlg').close());
+$('dlg').addEventListener('click', ev => { if (ev.target === $('dlg')) $('dlg').close(); });
+let timer; $('q').addEventListener('input', ev => { clearTimeout(timer); timer = setTimeout(() => search(ev.target.value), 150); });
+
+load().then(data => {
+  D = data; index();
+  try { const saved = localStorage.getItem('sf-cat-tab'); if (saved && TABS[saved]) tab = saved; } catch (err) {}
+  header(); glance(); map(); areas(); types(); tabs(); notes();
+  if (location.hash) { const el = document.getElementById(location.hash.slice(1)); if (el) el.scrollIntoView(); }
+}).catch(err => { $('loading').textContent = 'The catalogue data could not be loaded: ' + err.message; });
+}
+</script>
+</body>
+</html>
