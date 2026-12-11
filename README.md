@@ -1065,7 +1065,9 @@ Teams shouldn't have to read this document. Upstream Hinziel ships a
 ([`skills/build-a-factory`](./skills/build-a-factory/SKILL.md), a first
 draft): point an agent at a team's repositories and tools, and it builds,
 tests and hands over their factory. This section is the outline; the skill
-holds the method in full.
+holds the method in full. For a Salesforce org, run
+[`skills/salesforce-org-discovery`](./skills/salesforce-org-discovery/SKILL.md)
+first (case study 12.8): it profiles and catalogues the org from one login.
 The factory lives in a dedicated factory repository, or in the app's repository when it's a monorepo (§4).
 
 Two parts carry most of the friction. **Deciding what a delivered change
@@ -2555,7 +2557,13 @@ the sandbox.
 1. **An onboarding checklist** for the client's admin, run once: installed
    packages with their IDs (`sf package installed list`), the edition, and
    Org Shape if they'll allow it. Each item here was a separate wait or a
-   failed round.
+   failed round. *Drafted 2026-12-11* as the
+   [`salesforce-org-discovery`](./skills/salesforce-org-discovery/SKILL.md)
+   skill: one command collects the edition, licences, storage, packages
+   with their 04t IDs, sandboxes and (with the client's agreement) record
+   counts, retrieves the metadata and inventories it; the skill then
+   studies the org and publishes a catalogue of it. Org Shape isn't in it
+   yet.
 2. **A `prepare` step for `deploy/scratchorg`** with the rule classes
    above, each with its reason, applied to a copy so the retrieved source
    stays a faithful copy of production.
