@@ -52,7 +52,7 @@ for (const d of inv.dashboards) add(`dashboard:${d.path}`, d.title);
 for (const p of inv.installedPackages) add(`package:${p.namespace}`, p.version);
 for (const p of inv.prompts) add(`prompt:${p.name}`, p.label);
 for (const s of inv.staticResources) add(`static:${s.name}`);
-add('rollups:npsp', 'NPSP customizable rollups');
+for (const r of inv.packageRollups || []) add(`rollups:${r.package}`, r.label);
 
 // ---------- check references ----------
 const REF = /^(object|field|flow|apex|lwc|aura|vf|external|action|page|layout|app|tab|gvs|profile|permset|duplicate-rule|report-type|report-folder|dashboard|package|prompt|static|rollups):/;

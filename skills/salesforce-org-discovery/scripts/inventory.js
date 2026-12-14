@@ -16,6 +16,7 @@ const SRC = process.argv[2] || 'force-app/main/default';
 const OUT = process.argv[3] || 'catalogue/inventory.json';
 
 const { read, readXml, kids, kid, txt, bool, fval, all } = require('./lib/xml');
+const { KNOWN_PACKAGES, packageOf, packageName } = require('./lib/packages');
 
 // ---------- file helpers ----------
 const P = (...p) => path.join(SRC, ...p);
@@ -41,22 +42,28 @@ const kindOf = api => (nsOf(api) ? 'managed' : isCustomSuffix(api) ? 'custom' : 
 // Namespaces of Salesforce-internal components, never built by the org.
 const INTERNAL_NS = /^(force|sfdcInternalInt|sf_chttr_apps|sf_com_apps|OIQ)__/;
 
-// Where a component came from: 'org' (built for this org), 'npsp' (NPSP templates and
-// setup, installed unmanaged), 'salesforce' (shipped with every org). Heuristics; extend
-// the lists when a new org or release adds names (see SKILL.md, "Origins").
+// Where a component came from: 'org' (built for this org), 'salesforce' (shipped with
+// every org), 'managed' (namespaced), or a known package's id (its unmanaged templates
+// and setup, lib/packages.js). Heuristics; extend the lists when a new org, release or
+// package adds names (see SKILL.md, "Origins").
 const SF_PAGES = /^(desktopDefault|(AdvertisingInventoryCalendar|CommandCenterApp|ContactCenter|CrisisCenter|DataGovernanceConsole|ExpressionSetConsole|FlowsApp|IndustriesEcm|Integration|LightningSalesConsole|LightningSales|LightningService|MediaAdSalesManagement|SalesCloudMobile)_UtilityBar)$/;
 const SF_ACTIONS = /^(LogACall|NewCase|NewContact|NewEvent|NewGroup|NewLead|NewNote|NewOpportunity|NewTask|SendEmail|Case\.(CloseCaseLightning|LogACall|NewChildCase|SendEmail)|Task\.(Defer|EditDescription|UpdatePriority|UpdateStatus)(_\d+)?|CollaborationGroup\.\w+|FeedItem\.\w+)$/;
-const NPSP_ACTIONS = /(Donation|Gift|Grant|Membership|InKind|Recurring_Donation|Deliverable|New_Household_Account|New_Organization)$/;
-const NPSP_PERMSETS = /^(Edit_Donations|Edit_Donations_and_Payments|View_Donations|Gift_Entry_Recommended|NPSP_Data_Import)$/;
-const NPSP_LAYOUTS = /^(Account-(Household|Organization) Lightning Layout|Contact-Contact Lightning Layout|npe\d*__|npsp__)/;
-const originOfPage = n => (SF_PAGES.test(n) ? 'salesforce' : /^NPSP_/.test(n) ? 'npsp' : /^[A-Za-z0-9]+__/.test(n) ? 'managed' : 'org');
+const originOfPage = n => (SF_PAGES.test(n) ? 'salesforce' : packageOf('pages', n) || (/^[A-Za-z0-9]+__/.test(n) ? 'managed' : 'org'));
 const originOfAction = n => {
   const last = n.split('.').pop();
   if (SF_ACTIONS.test(n)) return 'salesforce';
-  if (NPSP_ACTIONS.test(n)) return 'npsp';
-  return /^[A-Za-z0-9]+__\w+/.test(last) ? 'managed' : 'org';
+  return packageOf('actions', n) || (/^[A-Za-z0-9]+__\w+/.test(last) ? 'managed' : 'org');
 };
-const originOfApp = n => (n.startsWith('standard__') ? 'salesforce' : n === 'Nonprofit_Success_Pack' ? 'npsp' : /^[A-Za-z0-9]+__/.test(n) ? 'managed' : 'org');
+const originOfApp = n => (n.startsWith('standard__') ? 'salesforce' : packageOf('apps', n) || (/^[A-Za-z0-9]+__/.test(n) ? 'managed' : 'org'));
+const isPackageId = o => KNOWN_PACKAGES.some(k => k.id === o);
+// "plus 3 from NPSP": components a known package installed, by package; undefined when none.
+const fromPackages = (items, what = 'from') => {
+  const n = {};
+  for (const i of items) if (isPackageId(i.origin)) n[i.origin] = (n[i.origin] || 0) + 1;
+  const parts = Object.entries(n).map(([id, c]) => `${c} ${what} ${packageName(id)}`);
+  return parts.length ? `plus ${parts.join(', ')}` : undefined;
+};
+const joinDetail = (...parts) => parts.filter(Boolean).join('; ') || undefined;
 // Layouts: on a custom object they're the org's own. On a standard object, Salesforce ships
 // one default layout, named after the object ("Case Layout"); any other layout was added.
 const spaced = s => s.replace(/([a-z0-9])([A-Z])/g, '$1 $2');
@@ -65,10 +72,11 @@ function originOfLayout(name, objectOrigin, siblings) {
   const label = name.slice(name.indexOf('-') + 1);
   if (objectOrigin === 'org') return 'org';
   if (objectOrigin === 'package') return 'package';
-  if (NPSP_LAYOUTS.test(name)) return 'npsp';
+  const pkg = packageOf('layouts', name);
+  if (pkg) return pkg;
   if (siblings.length === 1) return 'salesforce';
   if (label === `${spaced(obj)} Layout` || label === `${spaced(obj)} Page Layout`) return 'salesforce';
-  const layoutNamed = siblings.filter(s => / Layout$/.test(s) && !NPSP_LAYOUTS.test(`${obj}-${s}`));
+  const layoutNamed = siblings.filter(s => / Layout$/.test(s) && !packageOf('layouts', `${obj}-${s}`));
   return layoutNamed.length === 1 && layoutNamed[0] === label ? 'salesforce' : 'org';
 }
 
@@ -459,7 +467,7 @@ function main() {
   const permissionSets = readPermsets(P('permissionsets'));
   const permissionSetGroups = list(P('permissionsetgroups'), '.permissionsetgroup-meta.xml').map(f => { const x = readXml(P('permissionsetgroups', f)); const name = strip(f, '.permissionsetgroup-meta.xml'); return { name, label: txt(x, 'label'), permissionSets: kids(x, 'permissionSets').map(p => p.text.trim()), origin: INTERNAL_NS.test(name) ? 'salesforce' : 'org' }; });
 
-  // Origins: what the org built versus what Salesforce or NPSP put there.
+  // Origins: what the org built versus what Salesforce or a package put there.
   const objectOrigin = api => {
     const o = objects.find(x => x.name === api);
     if (o) return o.kind === 'custom' ? 'org' : o.kind === 'managed' ? 'managed' : 'standard';
@@ -468,7 +476,7 @@ function main() {
   for (const o of objects) o.origin = objectOrigin(o.name);
   for (const p of flexipages) p.origin = originOfPage(p.name);
   for (const a of apps) a.origin = originOfApp(a.name);
-  for (const p of permissionSets) p.origin = p.kind === 'salesforce' ? 'salesforce' : NPSP_PERMSETS.test(p.name) ? 'npsp' : p.kind === 'managed' ? 'managed' : 'org';
+  for (const p of permissionSets) p.origin = p.kind === 'salesforce' ? 'salesforce' : packageOf('permsets', p.name) || (p.kind === 'managed' ? 'managed' : 'org');
   const layoutsByObject = {};
   for (const l of layouts) (layoutsByObject[l.object] = layoutsByObject[l.object] || []).push(l.name.slice(l.name.indexOf('-') + 1));
   for (const l of layouts) l.origin = originOfLayout(l.name, objectOrigin(l.object), layoutsByObject[l.object]);
@@ -501,16 +509,19 @@ function main() {
   const globalValueSets = list(P('globalValueSets'), '.globalValueSet-meta.xml').map(f => { const x = readXml(P('globalValueSets', f)); const vals = kids(x, 'customValue'); return { name: strip(f, '.globalValueSet-meta.xml'), label: txt(x, 'masterLabel'), values: vals.length, active: vals.filter(v => txt(v, 'isActive') !== 'false').map(v => txt(v, 'label') || txt(v, 'fullName')) }; });
   const standardValueSets = list(P('standardValueSets'), '.standardValueSet-meta.xml').map(f => { const x = readXml(P('standardValueSets', f)); return { name: strip(f, '.standardValueSet-meta.xml'), values: kids(x, 'standardValue').length }; });
 
-  // Custom metadata records, with NPSP customizable rollups spelled out
+  // Custom metadata records, with known packages' rollups spelled out
   const cmFiles = list(P('customMetadata'), '.md-meta.xml');
   const cmTypes = {};
   for (const f of cmFiles) { const t = f.split('.')[0]; cmTypes[t] = (cmTypes[t] || 0) + 1; }
   const cmVal = (x, field) => { const v = kids(x, 'values').find(v => txt(v, 'field') === field); return v ? txt(v, 'value') : undefined; };
-  const npspRollups = cmFiles.filter(f => f.startsWith('npsp__Rollup.')).map(f => {
-    const x = readXml(P('customMetadata', f));
-    const target = `${cmVal(x, 'npsp__Summary_Object__c')}.${cmVal(x, 'npsp__Summary_Field__c')}`;
-    return { name: strip(f, '.md-meta.xml').replace(/^npsp__Rollup\./, ''), label: txt(x, 'label'), active: cmVal(x, 'npsp__Active__c') === 'true', target, operation: cmVal(x, 'npsp__Operation__c'), from: `${cmVal(x, 'npsp__Detail_Object__c') || ''}.${cmVal(x, 'npsp__Detail_Field__c') || cmVal(x, 'npsp__Amount_Field__c') || ''}`, filterGroup: cmVal(x, 'npsp__Filter_Group__c'), orgAdded: kindOf(cmVal(x, 'npsp__Summary_Field__c')) === 'custom' || kindOf(cmVal(x, 'npsp__Detail_Object__c')) === 'custom' };
-  });
+  const packageRollups = KNOWN_PACKAGES.filter(k => k.rollups).map(k => {
+    const { type, label, fields: c } = k.rollups;
+    const items = cmFiles.filter(f => f.startsWith(`${type}.`)).map(f => {
+      const x = readXml(P('customMetadata', f));
+      return { name: strip(f, '.md-meta.xml').slice(type.length + 1), label: txt(x, 'label'), active: cmVal(x, c.active) === 'true', target: `${cmVal(x, c.summaryObject)}.${cmVal(x, c.summaryField)}`, operation: cmVal(x, c.operation), from: `${cmVal(x, c.detailObject) || ''}.${cmVal(x, c.detailField) || cmVal(x, c.amountField) || ''}`, filterGroup: cmVal(x, c.filterGroup), orgAdded: kindOf(cmVal(x, c.summaryField)) === 'custom' || kindOf(cmVal(x, c.detailObject)) === 'custom' };
+    });
+    return { package: k.id, label, items };
+  }).filter(r => r.items.length);
 
   // Other automation and configuration
   const sharingRules = list(P('sharingRules'), '.sharingRules-meta.xml').map(f => { const x = readXml(P('sharingRules', f)); const rule = (r, kind) => ({ name: txt(r, 'fullName'), label: txt(r, 'label'), kind, access: txt(r, 'accessLevel'), sharedTo: kid(r, 'sharedTo') ? kid(r, 'sharedTo').children.map(c => `${c.name}:${c.text.trim()}`).join(', ') : undefined }); return { object: strip(f, '.sharingRules-meta.xml'), rules: [...kids(x, 'sharingCriteriaRules').map(r => rule(r, 'criteria')), ...kids(x, 'sharingOwnerRules').map(r => rule(r, 'owner'))] }; }).filter(s => s.rules.length);
@@ -668,21 +679,21 @@ function main() {
     { group: 'Automation', type: 'Workflow rules', count: wfRules.length, detail: `${wfRules.filter(r => r.active).length} active; ${wfRules.filter(r => r.origin === 'org').length} built by the org` },
     { group: 'Automation', type: 'Validation rules', count: orgVRs.length, detail: `${orgVRs.filter(v => v.active).length} active` },
     { group: 'Automation', type: 'Duplicate rules', count: duplicateRules.length, detail: `${duplicateRules.filter(d => d.active).length} active` },
-    { group: 'Automation', type: 'NPSP customizable rollups', count: npspRollups.length, detail: `${npspRollups.filter(r => r.active).length} active; ${npspRollups.filter(r => r.orgAdded).length} added by the org` },
+    ...packageRollups.map(r => ({ group: 'Automation', type: r.label, count: r.items.length, detail: `${r.items.filter(i => i.active).length} active; ${r.items.filter(i => i.orgAdded).length} added by the org` })),
     { group: 'Automation', type: 'Platform events', count: objects.filter(o => o.objectType === 'platformEvent' && o.kind === 'custom').length },
     { group: 'Data model', type: 'Custom objects', count: cObjs.filter(o => o.objectType === 'object').length },
     { group: 'Data model', type: 'Custom fields', count: orgFields.length, detail: `${orgFields.filter(f => f.formula).length} formulas, ${orgFields.filter(f => f.summary).length} roll-up summaries, ${orgFields.filter(f => /Picklist/.test(f.type)).length} picklists; ${orgFields.filter(f => f.unreferenced).length} referenced nowhere` },
     { group: 'Data model', type: 'Record types', count: objects.flatMap(o => o.recordTypes).length },
     { group: 'Data model', type: 'Global value sets', count: globalValueSets.length },
     { group: 'User interface', type: 'Lightning apps', count: apps.filter(a => a.origin === 'org').length },
-    { group: 'User interface', type: 'Lightning pages', count: flexipages.filter(p => p.origin === 'org').length, detail: `plus ${flexipages.filter(p => p.origin === 'npsp').length} NPSP templates` },
-    { group: 'User interface', type: 'Page layouts', count: layouts.filter(l => l.origin === 'org').length, detail: `plus ${layouts.filter(l => l.origin !== 'org').length} from Salesforce, NPSP or packages` },
-    { group: 'User interface', type: 'Quick actions', count: quickActions.filter(q => q.origin === 'org').length, detail: `${quickActions.filter(q => q.flow && q.origin === 'org').length} launch flows; plus ${quickActions.filter(q => q.origin !== 'org').length} from Salesforce or NPSP` },
+    { group: 'User interface', type: 'Lightning pages', count: flexipages.filter(p => p.origin === 'org').length, detail: fromPackages(flexipages) },
+    { group: 'User interface', type: 'Page layouts', count: layouts.filter(l => l.origin === 'org').length, detail: `plus ${layouts.filter(l => l.origin !== 'org').length} from Salesforce or packages` },
+    { group: 'User interface', type: 'Quick actions', count: quickActions.filter(q => q.origin === 'org').length, detail: joinDetail(`${quickActions.filter(q => q.flow && q.origin === 'org').length} launch flows`, `plus ${quickActions.filter(q => q.origin !== 'org').length} from Salesforce or packages`) },
     { group: 'User interface', type: 'Custom buttons and links', count: objects.flatMap(o => o.webLinks || []).filter(w => w.kind === 'custom').length },
     { group: 'User interface', type: 'Custom tabs', count: tabs.length },
     { group: 'User interface', type: 'In-app guidance prompts', count: prompts.length },
     { group: 'Security', type: 'Custom profiles', count: profiles.filter(p => p.custom).length },
-    { group: 'Security', type: 'Permission sets', count: permissionSets.filter(p => p.origin === 'org').length, detail: `plus ${permissionSets.filter(p => p.origin === 'npsp').length} from NPSP` },
+    { group: 'Security', type: 'Permission sets', count: permissionSets.filter(p => p.origin === 'org').length, detail: fromPackages(permissionSets) },
     { group: 'Security', type: 'Sharing rules', count: sharingRules.flatMap(s => s.rules).length },
     { group: 'Analytics', type: 'Reports', count: reports.length },
     { group: 'Analytics', type: 'Dashboards', count: dashboards.length },
@@ -702,7 +713,7 @@ function main() {
     profiles, permissionSets, permissionSetGroups, sharingRules, groups,
     reportTypes, reportFolders, reports, dashboards,
     globalValueSets, standardValueSets,
-    customMetadata: Object.entries(cmTypes).map(([type, count]) => ({ type, count })), npspRollups,
+    customMetadata: Object.entries(cmTypes).map(([type, count]) => ({ type, count })), packageRollups,
     duplicateRules, matchingRules, workflows: workflows.map(w => ({ ...w, rules: w.rules.map(r => ({ ...r, name: decodeURIComponent(r.name), origin: /^[A-Za-z0-9]+__/.test(r.name) ? 'managed' : 'org' })) })), assignmentRules, autoResponseRules, escalationRules, pathAssistants,
     prompts, labels, notificationTypes, staticResources, emailTemplates, contentAssets, communities, allowedUrls, settings,
     translations: translationLangs,
