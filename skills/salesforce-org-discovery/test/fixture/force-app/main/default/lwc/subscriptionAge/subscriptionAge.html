@@ -1,0 +1,8 @@
+<template>
+    <lightning-card title="Subscription age" icon-name="standard:date_time">
+        <p class="slds-p-horizontal_small">
+            <template lwc:if={days.data}>Active for {days.data} days</template>
+            <template lwc:elseif={days.error}>Couldn't load the age.</template>
+        </p>
+    </lightning-card>
+</template>
