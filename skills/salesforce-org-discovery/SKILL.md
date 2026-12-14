@@ -59,6 +59,80 @@ test copy for Datadouble, org context for a Hinziel factory's agent).
   names (staff, landlords, donors) go in `privateValueSets`; the build
   strips their values. Don't name staff in prose.
 
+## Access it needs
+
+What to ask a new client for. Tested 2026-12-11 against a production
+Enterprise Edition org by validating profiles (check-only deploys, which
+create nothing).
+
+**The permissions.** The metadata retrieve needs "Modify Metadata Through
+Metadata API Functions" (or "Modify All Data", which also edits every
+record: never ask for it). With no object permissions, the user sees no
+records:
+
+| Permission (API name) | Why |
+|---|---|
+| API Enabled (`ApiEnabled`) | every call goes through the API |
+| Modify Metadata Through Metadata API Functions (`ModifyMetadata`) | the retrieve. It also allows deploys; your own tooling has to refuse those |
+| View Setup and Configuration (`ViewSetup`) | setup objects and the inventory's Setup references |
+| View Roles and Role Hierarchy (`ViewRoles`) | Salesforce refuses View Setup without it |
+
+**Three ways to set up the user**, cheapest first:
+
+1. **Salesforce Integration licence (free; most orgs have a few).** The
+   permissions must come through a permission set tied to the "Salesforce
+   API Integration" permission set licence, not through the profile: the
+   licence refuses Modify Metadata, Modify All Data and View Setup on a
+   profile, and its standard profiles ("Minimum Access - API Only
+   Integrations", "Salesforce API Only System Integrations") grant only API
+   Enabled, API Only User and Chatter. The permission set:
+
+   ```xml
+   <PermissionSet xmlns="http://soap.sforce.com/2006/04/metadata">
+       <label>Metadata Retrieve (Integration)</label>
+       <description>Retrieve metadata through the API. No object permissions, so no records.</description>
+       <hasActivationRequired>false</hasActivationRequired>
+       <license>SalesforceAPIIntegrationPsl</license>
+       <userPermissions><enabled>true</enabled><name>ModifyMetadata</name></userPermissions>
+       <userPermissions><enabled>true</enabled><name>ViewRoles</name></userPermissions>
+       <userPermissions><enabled>true</enabled><name>ViewSetup</name></userPermissions>
+   </PermissionSet>
+   ```
+
+   No API Enabled: the licence gives it, and a permission set on it may not
+   name it. `<license>` takes the licence's API name, not its label. The
+   user has the integration profile, this permission set and the permission
+   set licence assigned. **It can't log in through a browser**: it logs in
+   by JWT (`sf org login jwt`), through an External Client App with your
+   certificate, pre-authorized for its permission set. Check Setup →
+   Company Information for a free "Salesforce Integration" user licence and
+   "Salesforce API Integration" permission set licence.
+2. **Full Salesforce licence, least access:** the "Minimum Access -
+   Salesforce" profile and the same permission set without `<license>` and
+   with `ApiEnabled`. Logs in through the browser. Costs a licence. (The
+   Salesforce Platform licence refuses Modify Metadata.)
+3. **System Administrator:** everything works, including the parts a
+   metadata-only user can't see (below). It also sees every record, so the
+   rules above apply with full force.
+
+**What a metadata-only user (1 or 2) can't see:**
+
+- **Apex source.** It lists no Apex classes without Author Apex, which
+  also runs anonymous Apex and can reach records. Don't ask for it: have an
+  admin retrieve the Apex once, or accept the gap.
+- **Installed packages.** `sf package installed list` needs more; have an
+  admin run it once (or read Setup → Installed Packages) and add the result
+  to the project.
+- **Not yet tested:** licences, storage, sandboxes and record counts. Run
+  `discover.js` as the user; `org.json` → `notes` lists what it couldn't
+  read. Update this section when you know.
+
+*How this was found (2026-12):* check-only deploys of profiles and
+permission sets against a production Enterprise Edition org (they create
+nothing), plus an Integration user's retrieve in a practice org. Salesforce's
+permission pages couldn't be fetched (developer.salesforce.com refused
+automated requests), so this records what the orgs accepted and refused.
+
 ## Steps
 
 Node comes with the Salesforce CLI: on Windows, use
@@ -76,12 +150,16 @@ sf org list        # check the alias is on a new org ID, not one you already had
 ```
 
 `--instance-url` matters: a browser still signed in to another org approves
-the login for that org instead. Then settle, one question at a time:
+the login for that org instead. An Integration user logs in by JWT instead
+(`sf org login jwt --username <user> --client-id <External Client App's
+consumer key> --jwt-key-file <key> --instance-url <url> --alias <alias>`);
+the key stays out of the chat and out of the repository. Then settle, one
+question at a time:
 
-1. **Which user?** Metadata needs "Modify Metadata Through Metadata API
-   Functions" or an admin. Packages and licences need an admin; a
-   metadata-only user gets the inventory but not those (they show up in
-   `org.json` under `notes`).
+1. **Which user?** See "Access it needs" above. In short: a metadata-only
+   user (free on an Integration licence, logging in by JWT) gets the
+   metadata, inventory and catalogue, and whatever it can't see shows up in
+   `org.json` under `notes`; an admin gets everything.
 2. **Record counts?** Only with the client's yes (Rules).
 3. **Where do the outputs live?** Usually the client project's repository;
    `--dir` points there.
