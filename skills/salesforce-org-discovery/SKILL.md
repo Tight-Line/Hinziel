@@ -177,9 +177,12 @@ metadata? `--source <path>/force-app/main/default` skips the retrieve;
 
 Read `catalogue/org.json` and tell the person the headline: edition,
 sandboxes, storage used against what a scratch org (200 MB) or Developer
-sandbox (200 MB) or Developer Pro (1 GB) holds, the packages (with 04t IDs a
-scratch org needs, installed in dependency order), and anything `notes`
-says this user couldn't see.
+sandbox (200 MB) or Developer Pro (1 GB) holds, the packages with the 04t
+IDs a scratch org installs, and anything `notes` says this user couldn't
+see. `org.json` lists packages in the order Salesforce returns them, not the
+order they install in: Salesforce doesn't report which package needs which,
+so work that out from each package's documentation and say so when you
+hand over the list (case study 12.8, proposal 5).
 
 ### 3. Learn how it works
 
@@ -243,7 +246,8 @@ the component lists, or inline in prose as `[[type:name]]`. Types:
 `vf`, `external` (package components), `action` (`Object.Name`), `page`,
 `layout`, `app`, `tab`, `gvs`, `profile`, `permset`, `duplicate-rule`,
 `report-type`, `report-folder`, `dashboard`, `package` (namespace),
-`prompt`, `static`, `rollups:npsp`.
+`prompt`, `static`, `rollups` (a known package's rollups, by its id:
+`rollups:npsp`).
 
 The component lists decide each component's home area: the first area that
 cites it owns it. Inactive flows and earlier designs go in `legacy`.
@@ -282,10 +286,16 @@ flows, activated versions, new fields), and step 3 starts from that diff.
 ## Origins
 
 The inventory tags each component with where it came from: `org` (built
-for this org), `npsp` (NPSP's templates, installed unmanaged), `salesforce`
-(in every org), `managed` or `package`. These are name-based heuristics at
-the top of `inventory.js` (`SF_PAGES`, `SF_ACTIONS`, `NPSP_*`). When an org
-or release adds names, extend the lists.
+for this org), `salesforce` (in every org), `managed` or `package`, or a
+known package's id, such as `npsp` for NPSP's templates, which install
+unmanaged and so look like the org's own. These are name-based heuristics:
+Salesforce's own names at the top of `inventory.js` (`SF_PAGES`,
+`SF_ACTIONS`), and what each known package installs in
+`scripts/lib/packages.js`. When an org or release adds names, extend the
+lists; when an org has a package whose templates count as the org's own,
+add an entry for it there, not code in `inventory.js`.
+After changing either, run the tests (`node --test <skill>/test/*.test.js`):
+they run the inventory, build and flow outline against a small fixture org.
 
 ## Pitfalls
 
