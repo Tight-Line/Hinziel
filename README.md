@@ -1031,7 +1031,7 @@ hinziel.Main(hinziel.Factory{
 org := scratchorg.New(scratchorg.Options{
 	DevHub:         "client-devhub", // sf alias, authorised on the factory's host via JWT
 	Definition:     "../config/project-scratch-def.json",
-	Packages:       []string{"04tKA000000cCA1YAM"}, // installed before the first deploy
+	Packages:       []string{"04tKA000000cCA1YAM"}, // installed before the first deploy; PackageSetup if one needs a pre-step (below)
 	PermissionSets: []string{"Client_Admin"},
 	Setup:          []string{"sf data import tree --plan data/plan.json"}, // once per org
 	// Prepare: &scratchorg.PrepareOptions{…}, for a project retrieved in full from a real org (below)
@@ -1388,8 +1388,8 @@ untouched until the user asks.
   agent's transcript and the output of its `deploy`/`retrieve` commands go to
   the run log only.
 - **Timeouts:** per step. Defaults: implement 60m, provision 15m, deploy and
-  deploy_base 20m, prepare_workspace 15m, the rest 2–10m. Not yet
-  configurable.
+  deploy_base 20m, prepare_workspace 15m, the rest 2–10m.
+  `Factory.Timeouts` replaces them per step.
 - **Retries:** a step that returns `core.RetryableError` is retried up to 3
   times, with backoff starting at 5s and doubling.
 
@@ -1976,6 +1976,40 @@ The agent has three ways to handle a change, in order of preference:
 3. **Changes the Metadata API can't deploy** become a manual checklist for a
    human (`agent.Outcome.ManualSteps`), shown in the PR and the notifications.
    The factory never clicks in production or in shared sandboxes.
+
+**Packages that need preparation.** `Packages` is enough when version IDs in
+the right order are. Where a package only installs once something is in the
+org, use `PackageSetup` instead. NPSP is one: it needs Account and Opportunity
+record types first. **Not run live yet.**
+
+```go
+PackageSetup: []scratchorg.Package{
+	// Before: directories in the metadata format, deployed right before this package.
+	{Name: "npe01", ID: "04t4w0000004ALTAA2", Before: []string{"../packages/account-record-types"}},
+	{Name: "npsp", ID: "04tal000007DfkTAAS"}, // after the packages it depends on
+},
+// Deployed once, before the project's first deploy: here, a destructiveChanges.xml
+// for the duplicate rules every new org ships with.
+BeforeDeploy: []string{"../packages/remove-standard-duplicate-rules"},
+```
+
+- **The order is the factory's to give.** Salesforce doesn't report which
+  package needs which. The names only appear in errors, which also give the
+  position: `installing package 6 of 11, npsp (04t…)`.
+- **Rerunning is safe.** A package that's installed is skipped with its
+  pre-step. If a run ends between a pre-step and its package, the next one
+  repeats the pre-step, so a pre-step must be repeatable (deploying metadata
+  is). If `sf` stops waiting for a package before it's installed, the step
+  fails and says so; run it again once the org has finished.
+- **`BeforeDeploy` isn't tied to packages or to `Prepare`.** It deals with
+  what a new org ships with, which also collides in an org with no packages
+  or with hand-written source. It's repeated until a deploy has succeeded,
+  then never again in that org.
+- **`Factory.Timeouts`:** a dozen packages take longer than the 15 minutes
+  `provision_environment` gets by default, and a large first deploy longer
+  than `deploy_base`'s 20.
+- **The pre-step files are the team's to supply.** NPSP's are in its own
+  repository, under `unpackaged/pre`.
 
 **A project retrieved in full from a real org** doesn't deploy to a scratch
 org as it is ([12.8](#128-an-independent-salesforce-consultant)).
@@ -2655,7 +2689,13 @@ the sandbox.
    allows it.
 5. **Package setup as data:** ID, order and pre-step per package, resolved
    from the source org when an admin can, with known public versions as a
-   fallback.
+   fallback. *Partly written 2026-12-16, not run live yet:*
+   `scratchorg.Options.PackageSetup` holds the ID, order and pre-steps, and
+   `BeforeDeploy` removes what a new org ships with
+   ([Scenario C](#scenario-c-in-more-detail)). Not started: resolving the
+   versions. `org.json` from the discovery skill has the IDs, but not the
+   install order or the pre-steps, so its list can't be used as it is; that
+   needs a table of known packages with both.
 6. **A sandbox rung** when a client has a sandbox to spare: open question 8.
 7. **The ladder in the build-a-factory skill** (planned). Phase 1 step 6
    and `references/preview.md` list each preview shape with what it needs

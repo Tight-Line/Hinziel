@@ -48,6 +48,8 @@ type fakeOrg struct {
 	AdminAccess                  map[string]string // the files of the last metadata deploy
 	Profiles                     map[string]string // the custom profiles as the org returns them, by name
 	ProfilesFail                 bool              // retrieving them fails
+	Steps                        []string          // packages installed and metadata directories deployed, in order
+	Deleted                      []string          // destructive directories deployed
 }
 
 // click is a change made in the org by hand, at a tracking revision.
@@ -62,6 +64,8 @@ type fakeState struct {
 	Calls        []string // "cwd|args"
 	HubLoggedOut bool     // the Dev Hub needs logging in
 	HubLogins    []string // SFDX auth URLs and aliases it was logged in with
+	Fail         string   // what fails: a package's ID, a metadata directory's name or "project"
+	Slow         string   // a package that's still installing when sf stops waiting
 }
 
 // namedError is an sf error with sf's name for it.
@@ -206,10 +210,36 @@ func fakeCommand(st *fakeState, cwd string, args []string) (any, error) {
 		return out, nil
 	case strings.HasPrefix(cmd, "package install "):
 		o := st.org(target)
-		o.Packages = append(o.Packages, flagValue(args, "--package"))
-		return nil, nil
+		p := flagValue(args, "--package")
+		switch p {
+		case st.Fail:
+			return nil, namedError{"packageInstallError", "Installation errors: 1) missing dependency"}
+		case st.Slow: // as sf does: exit code 0
+			return map[string]string{"Id": "0Hf000000000001AAA", "Status": "IN_PROGRESS"}, nil
+		}
+		o.Packages = append(o.Packages, p)
+		o.Steps = append(o.Steps, p)
+		return map[string]string{"Id": "0Hf000000000001AAA", "Status": "SUCCESS"}, nil
 	case strings.HasPrefix(cmd, "project deploy start "):
 		o := st.org(target)
+		if d := flagValue(args, "--metadata-dir"); filepath.IsAbs(d) {
+			name := filepath.Base(d)
+			if st.Fail == name {
+				return nil, fmt.Errorf("%s was refused", name)
+			}
+			if _, err := os.Stat(filepath.Join(d, "destructiveChanges.xml")); err == nil {
+				if slices.Contains(o.Deleted, name) && !slices.Contains(args, "--ignore-warnings") {
+					return nil, fmt.Errorf("no DuplicateRule found")
+				}
+				o.Deleted = append(o.Deleted, name)
+			}
+			o.Steps = append(o.Steps, name)
+			o.Revision++
+			return nil, nil
+		}
+		if st.Fail == "project" {
+			return nil, fmt.Errorf("the project was refused")
+		}
 		if _, err := os.Stat(filepath.Join(cwd, "sfdx-project.json")); err != nil {
 			return nil, fmt.Errorf("not in a project: %s", cwd)
 		}
@@ -234,6 +264,7 @@ func fakeCommand(st *fakeState, cwd string, args []string) (any, error) {
 			}
 		}
 		o.Deploys++
+		o.Steps = append(o.Steps, "project")
 		o.Revision += 3
 		return nil, nil
 	case strings.HasPrefix(cmd, "org assign permset "):

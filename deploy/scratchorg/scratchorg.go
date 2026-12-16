@@ -20,6 +20,10 @@
 // A component deleted in the org after the deploy is deleted from the working
 // tree.
 //
+// Packages go in before any of that, in Ensure: see Package. An org with many
+// takes longer than the engine's default of 15 minutes for
+// provision_environment, so raise it in Factory.Timeouts.
+//
 // Retrieve sees only what Salesforce tracks. Not every change is: turning a
 // Case setting on in the org left no tracking record, so it doesn't come
 // back, and nothing says so. Settings that matter belong in the scratch org
@@ -97,8 +101,19 @@ type Options struct {
 	// 1 to 30; 0 = 7. A run that finds its org expired gets a new one.
 	DurationDays int
 	// Packages are package version IDs (04t…) Ensure installs, in order,
-	// before anything is deployed.
+	// before anything is deployed. When a package needs something in the org
+	// before it installs, use PackageSetup instead.
 	Packages []string
+	// PackageSetup is Packages with a name and a pre-step for each. Set one
+	// of the two.
+	PackageSetup []Package
+	// BeforeDeploy are directories in the metadata format (a package.xml,
+	// perhaps a destructiveChanges.xml) that Deploy deploys in order before
+	// the project, until a deploy of the project has succeeded in the org:
+	// deleting what every new org ships with and the project collides with,
+	// say. They must be safe to repeat; deleting what's already gone is.
+	// Like Definition, they're on the factory's host.
+	BeforeDeploy []string
 	// Dir is the directory in the repository holding sfdx-project.json;
 	// "" = the root.
 	Dir string
@@ -130,8 +145,9 @@ type Options struct {
 const (
 	StateUsername    = "scratchorg.username"
 	StateInstanceURL = "scratchorg.instance_url"
-	stateSetup       = "scratchorg.setup"    // "done" once Setup ran
-	stateRevision    = "scratchorg.revision" // source tracking revision after the last deploy
+	stateBefore      = "scratchorg.before_deploy" // "done" once BeforeDeploy was deployed
+	stateSetup       = "scratchorg.setup"         // "done" once Setup ran
+	stateRevision    = "scratchorg.revision"      // source tracking revision after the last deploy
 )
 
 // descPrefix marks the Dev Hub records of the orgs this package creates.
@@ -199,8 +215,9 @@ func (o *Org) find(ctx context.Context, name string) (*scratchOrgInfo, error) {
 }
 
 // Ensure returns the active scratch org of the environment, or creates one,
-// then installs the packages it doesn't have yet. When the Dev Hub isn't
-// logged in, it asks a human for a login first (core.NeedsInputError).
+// then installs the packages it doesn't have yet, each after its pre-step.
+// After a failure partway, calling it again carries on with the first package
+// that isn't installed. When the Dev Hub isn't logged in, it asks a human for a login first (core.NeedsInputError).
 func (o *Org) Ensure(ctx context.Context, spec env.Spec) (*env.Environment, error) {
 	info, err := o.find(ctx, spec.Name)
 	if needsLogin(err) {
@@ -280,31 +297,6 @@ func (o *Org) create(ctx context.Context, name string) error {
 	return nil
 }
 
-func (o *Org) installPackages(ctx context.Context, username string) error {
-	if len(o.opts.Packages) == 0 {
-		return nil
-	}
-	var installed []struct {
-		VersionID string `json:"SubscriberPackageVersionId"`
-	}
-	if err := o.sf(ctx, "", &installed, "package", "installed", "list", "--target-org", username); err != nil {
-		return fmt.Errorf("listing installed packages: %w", err)
-	}
-	have := map[string]bool{}
-	for _, i := range installed {
-		have[i.VersionID[:min(15, len(i.VersionID))]] = true
-	}
-	for _, p := range o.opts.Packages {
-		if have[p[:min(15, len(p))]] {
-			continue
-		}
-		if err := o.sf(ctx, "", nil, "package", "install", "--target-org", username, "--package", p, "--wait", o.waitMinutes(), "--no-prompt"); err != nil {
-			return fmt.Errorf("installing package %s: %w", p, err)
-		}
-	}
-	return nil
-}
-
 // Destroy deletes the environment's scratch org through the Dev Hub, which
 // works whether or not the org is logged in on this host, then forgets its
 // login.
@@ -352,8 +344,9 @@ func (o *Org) List(ctx context.Context) ([]env.Environment, error) {
 	return out, nil
 }
 
-// Deploy deploys the project's package directories, assigns the permission
-// sets, runs Setup if it hasn't run in this org yet, then PostDeploy, and
+// Deploy deploys BeforeDeploy if that hasn't been done in this org yet, then
+// the project's package directories, assigns the permission sets, runs Setup
+// if it hasn't run in this org yet, then PostDeploy, and
 // remembers the org's source tracking revision for Retrieve.
 func (o *Org) Deploy(ctx context.Context, e *env.Environment, src *deploy.Source) (*deploy.Deployment, error) {
 	user := e.State[StateUsername]
@@ -375,6 +368,15 @@ func (o *Org) Deploy(ctx context.Context, e *env.Environment, src *deploy.Source
 		defer pre.remove()
 		from, adminAccess, info["prepared"] = pre.dir, pre.adminAccess, pre.totals
 	}
+	if e.State[stateBefore] != "done" {
+		for i, d := range o.opts.BeforeDeploy {
+			// Deleting what's already gone is a warning, which sf fails a
+			// deploy for unless told not to.
+			if err := o.deployMetadata(ctx, user, d, "--ignore-warnings"); err != nil {
+				return nil, fmt.Errorf("before the deploy to %s, step %d of %d, %s: %w", e.Name, i+1, len(o.opts.BeforeDeploy), d, err)
+			}
+		}
+	}
 	args := []string{"project", "deploy", "start", "--target-org", user, "--ignore-conflicts", "--wait", o.waitMinutes()}
 	for _, d := range pkgDirs {
 		args = append(args, "--source-dir", d)
@@ -391,6 +393,9 @@ func (o *Org) Deploy(ctx context.Context, e *env.Environment, src *deploy.Source
 		return nil, err
 	}
 	state := map[string]string{}
+	if len(o.opts.BeforeDeploy) > 0 {
+		state[stateBefore] = "done"
+	}
 	if e.State[stateSetup] != "done" {
 		if err := o.shell(ctx, dir, user, o.opts.Setup); err != nil {
 			return nil, fmt.Errorf("setup: %w", err)
@@ -605,6 +610,7 @@ func (o *Org) Check(ctx context.Context) error {
 	if o.opts.Prepare != nil {
 		errs = append(errs, o.opts.Prepare.check())
 	}
+	errs = append(errs, o.checkPackages())
 	if _, err := os.ReadFile(o.opts.Definition); err != nil {
 		errs = append(errs, fmt.Errorf("scratch org definition: %w", err))
 	}
