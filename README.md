@@ -1980,7 +1980,7 @@ The agent has three ways to handle a change, in order of preference:
 **Packages that need preparation.** `Packages` is enough when version IDs in
 the right order are. Where a package only installs once something is in the
 org, use `PackageSetup` instead. NPSP is one: it needs Account and Opportunity
-record types first. **Not run live yet.**
+record types first. Run live once, on one org (see 12.8).
 
 ```go
 PackageSetup: []scratchorg.Package{
@@ -2689,10 +2689,16 @@ the sandbox.
    allows it.
 5. **Package setup as data:** ID, order and pre-step per package, resolved
    from the source org when an admin can, with known public versions as a
-   fallback. *Partly written 2026-12-16, not run live yet:*
+   fallback. *Partly written 2026-12-16:*
    `scratchorg.Options.PackageSetup` holds the ID, order and pre-steps, and
    `BeforeDeploy` removes what a new org ships with
-   ([Scenario C](#scenario-c-in-more-detail)). Not started: resolving the
+   ([Scenario C](#scenario-c-in-more-detail)). *Run live once, on one org,*
+   through the component, not a whole factory: 11 packages and the full
+   project from nothing in about half an hour. It recovered on a rerun from
+   being killed between a pre-step and its package, being killed during an
+   install (which had finished by the rerun), and a failed project deploy.
+   A rerun while an install is still going, and an install that outlasts
+   `Wait`, are untested live. Not started: resolving the
    versions. `org.json` from the discovery skill has the IDs, but not the
    install order or the pre-steps, so its list can't be used as it is; that
    needs a table of known packages with both.
