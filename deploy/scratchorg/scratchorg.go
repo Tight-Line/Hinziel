@@ -17,7 +17,13 @@
 // tracking in the checkout, so what a deploy itself touched (such as the
 // Admin profile) doesn't come back as a change. The repository's .forceignore
 // applies, and .sf/ must be git-ignored, as the Salesforce DX template does.
-// Components deleted in the org aren't deleted from the working tree.
+// A component deleted in the org after the deploy is deleted from the working
+// tree.
+//
+// Retrieve sees only what Salesforce tracks. Not every change is: turning a
+// Case setting on in the org left no tracking record, so it doesn't come
+// back, and nothing says so. Settings that matter belong in the scratch org
+// definition or the source.
 //
 // With Options.Prepare, Deploy deploys a fresh copy of the project without
 // what a scratch org can't take. The copy has no source tracking history, so
@@ -27,6 +33,13 @@
 // stays as it was, and a changed file gets the org's changes without losing
 // what was taken out of it. If the org changed the very element the copy had
 // changed, Retrieve fails and names the file.
+//
+// An org returns a profile differently from how it was deployed, so for
+// profiles Deploy also records how the org returns them
+// ($XDG_STATE_HOME/hinziel/scratchorg on the factory's host), and Retrieve
+// brings back only what differs from that. Without the record (another host,
+// or the recording failed) it brings back only access to components created
+// in the org, and the log says so. See profiles.go.
 //
 // # Credentials
 //
@@ -304,7 +317,7 @@ func (o *Org) Destroy(ctx context.Context, e *env.Environment) error {
 		return (e.ID != "" && sameID(i.ScratchOrg, e.ID)) || i.envName() == e.Name
 	})
 	if i < 0 {
-		return nil
+		return forgetProfiles(e.ID)
 	}
 	info := infos[i]
 	var res struct {
@@ -323,7 +336,7 @@ func (o *Org) Destroy(ctx context.Context, e *env.Environment) error {
 	}
 	// The org is gone; its local login only clutters `sf org list`.
 	_ = o.sf(ctx, "", nil, "org", "logout", "--target-org", info.SignupUsername, "--no-prompt")
-	return nil
+	return forgetProfiles(info.ScratchOrg)
 }
 
 // List returns every active scratch org this package created in the Dev Hub.
@@ -354,9 +367,9 @@ func (o *Org) Deploy(ctx context.Context, e *env.Environment, src *deploy.Source
 	}
 	info := map[string]string{"username": user, "org_id": e.ID}
 	from, adminAccess := dir, false
+	var pre *prepared
 	if o.opts.Prepare != nil {
-		pre, err := o.prepare(e.Name, dir)
-		if err != nil {
+		if pre, err = o.prepare(e.Name, dir); err != nil {
 			return nil, fmt.Errorf("preparing the project: %w", err)
 		}
 		defer pre.remove()
@@ -392,6 +405,9 @@ func (o *Org) Deploy(ctx context.Context, e *env.Environment, src *deploy.Source
 		return nil, err
 	}
 	state[stateRevision] = rev
+	if pre != nil {
+		o.recordProfiles(ctx, e.ID, user, rev, pre.plan)
+	}
 	return &deploy.Deployment{
 		URL:    e.State[StateInstanceURL],
 		Commit: src.Commit,
@@ -403,6 +419,7 @@ func (o *Org) Deploy(ctx context.Context, e *env.Environment, src *deploy.Source
 
 // prepared is a copy of the project made for one deploy.
 type prepared struct {
+	plan        *plan
 	dir         string
 	adminAccess bool
 	totals      string
@@ -419,7 +436,7 @@ func (o *Org) prepare(name, dir string) (*prepared, error) {
 	if err != nil {
 		return nil, err
 	}
-	out := &prepared{totals: p.report.totals(), remove: func() {}}
+	out := &prepared{plan: p, totals: p.report.totals(), remove: func() {}}
 	if opts.Dir == "" {
 		if out.dir, err = os.MkdirTemp("", "hinziel-prepare-*"); err != nil {
 			return nil, err
@@ -556,11 +573,17 @@ func (o *Org) Retrieve(ctx context.Context, e *env.Environment, workdir string) 
 		err = fmt.Errorf("retrieving from %s: %w", e.Name, err)
 	}
 	if p != nil { // also after a failed retrieve, which may have written some files
-		notes, restoreErr := p.restore()
+		profiles, notes, restoreErr := p.restore()
+		failed := errors.Join(err, restoreErr)
+		if failed == nil && len(profiles) > 0 {
+			var n []string
+			n, failed = o.mergeProfiles(ctx, e.ID, user, rev, p, profiles)
+			notes = append(notes, n...)
+		}
 		for _, n := range notes {
 			o.opts.Prepare.log("retrieve: " + n + "\n")
 		}
-		err = errors.Join(err, restoreErr)
+		err = failed
 	}
 	return err
 }

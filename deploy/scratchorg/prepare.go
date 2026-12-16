@@ -194,8 +194,20 @@ func newPlan(dir string, opts PrepareOptions) (*plan, error) {
 	if p.pkgDirs, err = packageDirs(dir); err != nil {
 		return nil, err
 	}
+	if p.files, err = listFiles(dir, p.pkgDirs); err != nil {
+		return nil, err
+	}
+	if err := p.apply(opts); err != nil {
+		return nil, err
+	}
+	return p, nil
+}
+
+// listFiles returns every file in the package directories, relative to dir.
+func listFiles(dir string, pkgDirs []string) ([]string, error) {
+	var files []string
 	seen := map[string]bool{}
-	for _, d := range p.pkgDirs {
+	for _, d := range pkgDirs {
 		if !filepath.IsLocal(filepath.FromSlash(d)) {
 			return nil, fmt.Errorf("package directory %s is outside the project", d)
 		}
@@ -215,7 +227,7 @@ func newPlan(dir string, opts PrepareOptions) (*plan, error) {
 			}
 			if rel = filepath.ToSlash(rel); !seen[rel] {
 				seen[rel] = true
-				p.files = append(p.files, rel)
+				files = append(files, rel)
 			}
 			return nil
 		})
@@ -223,10 +235,7 @@ func newPlan(dir string, opts PrepareOptions) (*plan, error) {
 			return nil, fmt.Errorf("package directory %s: %w", d, err)
 		}
 	}
-	if err := p.apply(opts); err != nil {
-		return nil, err
-	}
-	return p, nil
+	return files, nil
 }
 
 func (o *PrepareOptions) log(text string) {
@@ -445,9 +454,13 @@ func unescape(name string) string {
 // nothing about the source's: they go back to what they were. A changed file
 // keeps the org's changes and gets back what was taken out of it. The notes
 // are changes in the org that weren't brought back.
-func (p *plan) restore() ([]string, error) {
-	var notes []string
+//
+// Profiles also go back to what they were; what the retrieve made of them is
+// returned by file, for mergeProfile. A file that was in the copy and is gone
+// now was deleted in the org, and stays deleted.
+func (p *plan) restore() (profiles map[string]string, notes []string, err error) {
 	var errs []error
+	gone := p.deletedComponents()
 	for _, f := range slices.Sorted(maps.Keys(p.leftOut)) {
 		name := filepath.Join(p.dir, filepath.FromSlash(f))
 		now, err := os.ReadFile(name)
@@ -458,33 +471,32 @@ func (p *plan) restore() ([]string, error) {
 			errs = append(errs, err)
 			continue
 		}
+		if err != nil && gone[componentOf(f).dir] {
+			continue // went with its object
+		}
 		if err := writeFile(name, string(p.leftOut[f])); err != nil {
 			errs = append(errs, err)
 			continue
 		}
-		notes = append(notes, f+": changed in the org, but it was left out of the deploy; kept as it was")
+		notes = append(notes, f+": changed or deleted in the org, but it was left out of the deploy; kept as it was")
 	}
+	profiles = map[string]string{}
 	for _, f := range slices.Sorted(maps.Keys(p.docs)) {
 		name := filepath.Join(p.dir, filepath.FromSlash(f))
 		d := p.docs[f]
 		was := d.original()
 		now, err := os.ReadFile(name)
-		if errors.Is(err, fs.ErrNotExist) || string(now) == was {
+		if errors.Is(err, fs.ErrNotExist) || err == nil && string(now) == was {
 			continue // deleted in the org, or not retrieved
 		}
-		var merged string
-		if err == nil {
-			var n []string
-			if strings.HasSuffix(f, ".profile-meta.xml") {
-				merged, n, err = d.mergeProfile(string(now))
-			} else {
-				merged, err = d.merge(string(now))
-			}
-			for _, s := range n {
-				notes = append(notes, f+": "+s)
-			}
-		}
 		if err != nil {
+			errs = append(errs, err)
+			continue
+		}
+		merged := was
+		if isProfile(f) {
+			profiles[f] = string(now)
+		} else if merged, err = d.merge(string(now)); err != nil {
 			errs = append(errs, fmt.Errorf("%s: %w; the file is as it was before: make the org's change in it by hand, and commit it", f, err))
 			merged = was
 		}
@@ -492,8 +504,29 @@ func (p *plan) restore() ([]string, error) {
 			errs = append(errs, err)
 		}
 	}
-	return notes, errors.Join(errs...)
+	return profiles, notes, errors.Join(errs...)
 }
+
+// deletedComponents are the component directories the copy had files in, of
+// which none is left: deleting an object deletes everything in its
+// directory, also what the copy had left out.
+func (p *plan) deletedComponents() map[string]bool {
+	gone := map[string]bool{}
+	for _, f := range p.files {
+		if _, left := p.leftOut[f]; left {
+			continue
+		}
+		dir := componentOf(f).dir
+		if was, seen := gone[dir]; dir == "" || seen && !was {
+			continue
+		}
+		_, err := os.Stat(filepath.Join(p.dir, filepath.FromSlash(f)))
+		gone[dir] = errors.Is(err, fs.ErrNotExist)
+	}
+	return gone
+}
+
+func isProfile(file string) bool { return strings.HasSuffix(file, ".profile-meta.xml") }
 
 func writeFile(name, text string) error {
 	if err := os.MkdirAll(filepath.Dir(name), 0o755); err != nil {
@@ -579,54 +612,4 @@ func (d *document) merge(org string) (string, error) {
 		b.WriteString(e.text)
 	}
 	return b.String() + o.tail, nil
-}
-
-// mergeProfile merges the org's version of a profile. A retrieve returns
-// only the parts of a profile that belong to what else was retrieved, so a
-// part it lacks means nothing: parts are added or replaced, never removed.
-// The notes are changes it left alone.
-func (d *document) mergeProfile(org string) (string, []string, error) {
-	o, err := parseDocument(org)
-	if err != nil {
-		return "", nil, err
-	}
-	var notes []string
-	parts := slices.Clone(d.parts)
-	for i := range parts {
-		parts[i].now = parts[i].was
-	}
-	for _, p := range o.parts {
-		key, known := profileKey(p.element)
-		if !known {
-			notes = append(notes, "a "+p.element.tag+" element retrieved from the org was not merged")
-			continue
-		}
-		i := slices.IndexFunc(parts, func(q part) bool { k, _ := profileKey(q.element); return k == key })
-		if i < 0 {
-			// Profiles are sorted by element, then by what it names.
-			i = slices.IndexFunc(parts, func(q part) bool { k, _ := profileKey(q.element); return k > key })
-			if i < 0 {
-				i = len(parts)
-			}
-			parts = slices.Insert(parts, i, p)
-			continue
-		}
-		q := parts[i]
-		sent := slices.IndexFunc(d.parts, func(r part) bool { return r.element == q.element })
-		if sent < 0 || d.parts[sent].was == d.parts[sent].now {
-			if p.element.canonical() != q.element.canonical() {
-				parts[i] = p
-			}
-			continue
-		}
-		if c := canonicalPart(d.parts[sent].now); c != "" && c != p.element.canonical() && p.element.canonical() != q.element.canonical() {
-			notes = append(notes, strings.ReplaceAll(key, "\x00", " ")+": changed in the org, but also changed for the deploy; kept as it was")
-		}
-	}
-	var b strings.Builder
-	b.WriteString(d.head)
-	for _, p := range parts {
-		b.WriteString(p.now)
-	}
-	return b.String() + d.tail, notes, nil
 }

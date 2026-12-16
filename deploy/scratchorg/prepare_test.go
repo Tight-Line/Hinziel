@@ -567,9 +567,6 @@ func TestRetrieveWithPreparePutsBackWhatWasLeftOut(t *testing.T) {
 	click("objects/Order/fields/Discount__c.field-meta.xml", "new")
 	// Left out whole: the org's version is the scratch org's own.
 	click("profiles/Admin.profile-meta.xml", meta("Profile", "<custom>false</custom>"))
-	// Retrieved profiles are partial.
-	click("profiles/Warehouse.profile-meta.xml", meta("Profile", app("standard__LightningSales", true, true), "<custom>true</custom>",
-		fieldAccess("Case.Size__c"), layoutOf("Case-Short Layout"), "<userLicense>Salesforce</userLicense>"))
 	// An element changed next to the one that was taken out, and one added.
 	click("layouts/Case-Case Layout.layout-meta.xml", meta("Layout", related("RelatedParts"), related("RelatedFiles"), related("RelatedVisits"), "<showHighlights>true</showHighlights>"))
 	// Only touched.
@@ -580,8 +577,6 @@ func TestRetrieveWithPreparePutsBackWhatWasLeftOut(t *testing.T) {
 	writeProject(t, filepath.Join(checkout, "sf"), shopFiles)
 	want := maps.Clone(shopFiles)
 	want["objects/Order/fields/Discount__c.field-meta.xml"] = "new"
-	want["profiles/Warehouse.profile-meta.xml"] = meta("Profile", app("standard__LightningSales", false, true), "<custom>true</custom>",
-		fieldAccess("Case.Language"), fieldAccess("Case.Size__c"), fieldAccess("Case.Tier__c"), layoutOf("Case-Short Layout"), "<userLicense>Salesforce</userLicense>")
 	want["layouts/Case-Case Layout.layout-meta.xml"] = meta("Layout", related("RelatedParts"), related("RelatedRobots"), related("RelatedFiles"), related("RelatedVisits"), "<showHighlights>true</showHighlights>")
 	want["reports/Stock/Parts.report-meta.xml"] = meta("Report", "<filter>\n        <value>,Bolt</value>\n    </filter>", "<name>All Parts</name>")
 
@@ -601,11 +596,11 @@ func TestRetrieveWithPreparePutsBackWhatWasLeftOut(t *testing.T) {
 			t.Errorf("files %v", slices.Sorted(maps.Keys(got)))
 		}
 	}
-	if !strings.Contains(log.String(), "profiles/Admin.profile-meta.xml: changed in the org, but it was left out") {
+	if !strings.Contains(log.String(), "profiles/Admin.profile-meta.xml: changed or deleted in the org, but it was left out") {
 		t.Errorf("the log must say what wasn't brought back:\n%s", log)
 	}
 	for _, c := range append(f.calls("project reset"), f.calls("project retrieve")...) {
-		if !strings.HasPrefix(c, filepath.Join(checkout, "sf")+"|") {
+		if !strings.HasPrefix(c, filepath.Join(checkout, "sf")+"|") && !strings.Contains(c, "--target-metadata-dir") {
 			t.Errorf("retrieves belong in the checkout: %s", c)
 		}
 	}

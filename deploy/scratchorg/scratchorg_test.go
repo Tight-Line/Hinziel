@@ -1,6 +1,7 @@
 package scratchorg
 
 import (
+	"archive/zip"
 	"context"
 	"crypto/sha256"
 	"encoding/base64"
@@ -45,12 +46,15 @@ type fakeOrg struct {
 	Clicks                       []click
 	Deployed                     map[string]string // the files of the last project deploy
 	AdminAccess                  map[string]string // the files of the last metadata deploy
+	Profiles                     map[string]string // the custom profiles as the org returns them, by name
+	ProfilesFail                 bool              // retrieving them fails
 }
 
 // click is a change made in the org by hand, at a tracking revision.
 type click struct {
 	Rev           int
 	Path, Content string
+	Deleted       bool // the component is deleted
 }
 
 type fakeState struct {
@@ -221,6 +225,12 @@ func fakeCommand(st *fakeState, cwd string, args []string) (any, error) {
 			}
 			for f, text := range readTree(filepath.Join(cwd, d)) {
 				o.Deployed[d+"/"+f] = text
+				if name, ok := strings.CutSuffix(filepath.Base(f), ".profile-meta.xml"); ok && o.Profiles[name] == "" {
+					if o.Profiles == nil {
+						o.Profiles = map[string]string{}
+					}
+					o.Profiles[name] = text
+				}
 			}
 		}
 		o.Deploys++
@@ -248,6 +258,8 @@ func fakeCommand(st *fakeState, cwd string, args []string) (any, error) {
 	case strings.HasPrefix(cmd, "project reset tracking "):
 		os.MkdirAll(filepath.Join(cwd, ".sf"), 0o755)
 		return nil, os.WriteFile(filepath.Join(cwd, ".sf", "fake-revision"), []byte(flagValue(args, "--revision")), 0o644)
+	case strings.HasPrefix(cmd, "project retrieve start ") && flagValue(args, "--target-metadata-dir") != "":
+		return fakeProfiles(st.org(target), cwd, args)
 	case strings.HasPrefix(cmd, "project retrieve start "):
 		o := st.org(target)
 		data, err := os.ReadFile(filepath.Join(cwd, ".sf", "fake-revision"))
@@ -260,6 +272,10 @@ func fakeCommand(st *fakeState, cwd string, args []string) (any, error) {
 		for _, c := range o.Clicks {
 			if c.Rev > since {
 				p := filepath.Join(cwd, c.Path)
+				if c.Deleted {
+					os.RemoveAll(p) // sf deletes the component's files
+					continue
+				}
 				os.MkdirAll(filepath.Dir(p), 0o755)
 				os.WriteFile(p, []byte(c.Content), 0o644)
 				files = append(files, c.Path)
@@ -268,6 +284,42 @@ func fakeCommand(st *fakeState, cwd string, args []string) (any, error) {
 		return map[string]any{"files": files}, nil
 	}
 	return nil, fmt.Errorf("fake sf doesn't know %q", strings.Join(args, " "))
+}
+
+// fakeProfiles is a retrieve in the metadata format: a zip with the manifest's
+// profiles, each without the fields of objects that aren't in the manifest.
+func fakeProfiles(o *fakeOrg, cwd string, args []string) (any, error) {
+	if o.ProfilesFail { // as sf does: exit code 0
+		return map[string]any{"status": "Failed", "success": false, "errorMessage": "too many files"}, nil
+	}
+	manifest, err := os.ReadFile(filepath.Join(cwd, flagValue(args, "--manifest")))
+	if err != nil {
+		return nil, err
+	}
+	z, err := os.Create(filepath.Join(cwd, flagValue(args, "--target-metadata-dir"), "unpackaged.zip"))
+	if err != nil {
+		return nil, err
+	}
+	defer z.Close()
+	w := zip.NewWriter(z)
+	for name, text := range o.Profiles {
+		if !strings.Contains(string(manifest), "<members>"+name+"</members>") {
+			continue
+		}
+		text = regexp.MustCompile(`(?s)\s*<fieldPermissions>.*?</fieldPermissions>`).ReplaceAllStringFunc(text, func(s string) string {
+			object := regexp.MustCompile(`<field>([^.]*)\.`).FindStringSubmatch(s)[1]
+			if strings.Contains(string(manifest), "<members>"+object+"</members>") {
+				return s
+			}
+			return ""
+		})
+		f, err := w.Create("unpackaged/profiles/" + name + ".profile")
+		if err != nil {
+			return nil, err
+		}
+		f.Write([]byte(text))
+	}
+	return map[string]any{"status": "Succeeded", "success": true}, w.Close()
 }
 
 // readTree returns a directory's files by their slash path in it.
@@ -300,6 +352,7 @@ func newFixture(t *testing.T) *fixture {
 	dir := t.TempDir()
 	f := &fixture{t: t, ctx: context.Background(), state: filepath.Join(dir, "sf-state.json"), log: filepath.Join(dir, "commands.log")}
 	t.Setenv("FAKE_SF_STATE", f.state)
+	t.Setenv("XDG_STATE_HOME", filepath.Join(dir, "state"))
 	os.MkdirAll(filepath.Join(dir, "factory", "config"), 0o755)
 	def := filepath.Join(dir, "factory", "config", "project-scratch-def.json")
 	os.WriteFile(def, []byte(`{"edition":"Developer"}`), 0o644)
@@ -348,6 +401,27 @@ func (f *fixture) clickIn(username, path, content string) {
 	o := st.org(username)
 	o.Revision++
 	o.Clicks = append(o.Clicks, click{Rev: o.Revision, Path: path, Content: content})
+	f.save(st)
+}
+
+// deleteIn deletes a component in the org by hand; path is its file or
+// directory in a project.
+func (f *fixture) deleteIn(username, path string) {
+	st := f.fake()
+	o := st.org(username)
+	o.Revision++
+	o.Clicks = append(o.Clicks, click{Rev: o.Revision, Path: path, Deleted: true})
+	f.save(st)
+}
+
+// setProfile sets how the org returns a profile from now on.
+func (f *fixture) setProfile(username, name, content string) {
+	st := f.fake()
+	o := st.org(username)
+	if o.Profiles == nil {
+		o.Profiles = map[string]string{}
+	}
+	o.Profiles[name] = content
 	f.save(st)
 }
 

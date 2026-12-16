@@ -1981,7 +1981,7 @@ The agent has three ways to handle a change, in order of preference:
 org as it is ([12.8](#128-an-independent-salesforce-consultant)).
 `scratchorg.Options.Prepare` deploys a copy without what a new org can't
 take, and leaves the repository a faithful copy of the source org. It's off
-unless set. **It hasn't been run against a live org yet** (see 12.8).
+unless set, and has been run live once, on one org (see 12.8).
 
 ```go
 Prepare: &scratchorg.PrepareOptions{
@@ -2017,11 +2017,24 @@ Prepare: &scratchorg.PrepareOptions{
 - **`Retrieve` works in the checkout, never in the copy.** What the copy left
   out goes back to what it was, whatever the scratch org returns for it; if
   the org's version differed, the log says so. A file the copy changed gets
-  the org's changes and keeps what was taken out. Profiles are merged
-  element by element and nothing is removed from them, because a retrieved
-  profile holds only what belongs to the other retrieved components. If the
-  org changed the same element the copy changed, `Retrieve` fails and
-  names the file, to be changed by hand.
+  the org's changes and keeps what was taken out. If the org changed the
+  same element the copy changed, `Retrieve` fails and names the file, to be
+  changed by hand. What was deleted in the org is deleted in the checkout.
+- **Profiles come back changed even if nobody changed them.** The org adds
+  defaults, drops what it can't honour, and returns only what belongs to
+  the other retrieved components; and one new field touches every profile.
+  So each deploy ends with a retrieve that records how the org returns the
+  deployed profiles, and `Retrieve` asks again with the same manifest and
+  brings back only the difference. The record is on the factory's host
+  (`$XDG_STATE_HOME/hinziel/scratchorg`), one file per org, deleted with the
+  environment. Without it (another host, or recording failed), only access
+  to components created in the org comes back, and the log lists the rest.
+  Other files are taken as the org returns them.
+- **`Retrieve` sees only what Salesforce tracks,** with or without
+  `Prepare`. Turning on a Case setting in the org left no tracking record:
+  it doesn't come back, and nothing says so. We tried only Case settings;
+  others may be tracked (`LeadConvertSettings` is). Settings that matter go
+  in the scratch org definition.
 - **Each deploy uses a fresh copy** without source tracking history, with
   `--ignore-conflicts`, so a redeploy isn't compared with the last one.
 
@@ -2623,13 +2636,16 @@ the sandbox.
    install order isn't in it either.
 2. **A `prepare` step for `deploy/scratchorg`** with the rule classes
    above, each with its reason, applied to a copy so the retrieved source
-   stays a faithful copy of production. *Written 2026-12-16, not yet run
-   against a live org:* `scratchorg.Options.Prepare`
-   ([Scenario C](#scenario-c-in-more-detail)). Compared offline with the
-   script that built the first real org, it makes the same copy except for
-   one standard field. Still to prove: a build from nothing through Hinziel,
-   and `Retrieve` after clicks in such an org. What the org lacks is listed
-   by hand until proposal 3.
+   stays a faithful copy of production. *Written 2026-12-16:* `scratchorg.Options.Prepare`
+   ([Scenario C](#scenario-c-in-more-detail)). *Run live once, on one org:* a
+   build from nothing in one all-or-nothing deploy (20 minutes), a redeploy
+   into the same org without conflicts (6 minutes), and a retrieve that
+   brought back a new field, a label and a layout edit. Those changes were
+   made through the API, not by clicking in Setup. That retrieve also
+   brought 13 differences in a profile that nobody had made; comparing with
+   a recorded profile is the fix, tested only against a fake `sf` so far.
+   So is the case where the org and the copy changed the same element. What
+   the org lacks is listed by hand until proposal 3.
 3. **A one-pass reference check** that lists what the source names and the
    scratch org lacks, and feeds the `prepare` step, instead of a deploy
    round per missing reference.

@@ -441,15 +441,15 @@ var profileParts = map[string]string{
 	"userPermissions":                     "name",
 }
 
-// profileKey identifies an element of a profile; false if it's of a kind
-// that isn't known. Keys sort the way profiles are written.
-func profileKey(e *element) (string, bool) {
+// profileKey identifies an element of a profile. One of a kind that isn't
+// known is identified by all it says. Keys sort the way profiles are written.
+func profileKey(e *element) string {
 	if len(e.children) == 0 {
-		return e.tag, true
+		return e.tag
 	}
 	tag, ok := profileParts[e.tag]
 	if !ok {
-		return e.tag, false
+		return e.tag + "\x00" + e.canonical()
 	}
 	name := e.child(tag)
 	if e.tag == "layoutAssignments" {
@@ -458,7 +458,7 @@ func profileKey(e *element) (string, bool) {
 		name, _, _ = strings.Cut(name, "-")
 		name += "\x00" + e.child("recordType")
 	}
-	return e.tag + "\x00" + name, true
+	return e.tag + "\x00" + name
 }
 
 // absentSet is Absent by the child element that names each kind.
