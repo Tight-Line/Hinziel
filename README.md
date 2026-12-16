@@ -2642,10 +2642,12 @@ the sandbox.
    into the same org without conflicts (6 minutes), and a retrieve that
    brought back a new field, a label and a layout edit. Those changes were
    made through the API, not by clicking in Setup. That retrieve also
-   brought 13 differences in a profile that nobody had made; comparing with
-   a recorded profile is the fix, tested only against a fake `sf` so far.
-   So is the case where the org and the copy changed the same element. What
-   the org lacks is listed by hand until proposal 3.
+   brought 13 differences in a profile that nobody had made. Comparing with
+   a recorded profile fixed it, live on the same org: only the changes made
+   came back, at about two minutes per retrieve that touches a profile.
+   Tested only against a fake `sf`: a missing record, and the org and the
+   copy changing the same element. What the org lacks is listed by hand
+   until proposal 3.
 3. **A one-pass reference check** that lists what the source names and the
    scratch org lacks, and feeds the `prepare` step, instead of a deploy
    round per missing reference.
