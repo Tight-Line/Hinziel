@@ -19,6 +19,15 @@
 // applies, and .sf/ must be git-ignored, as the Salesforce DX template does.
 // Components deleted in the org aren't deleted from the working tree.
 //
+// With Options.Prepare, Deploy deploys a fresh copy of the project without
+// what a scratch org can't take. The copy has no source tracking history, so
+// nothing in it conflicts, and nothing is ever retrieved into it. Setup and
+// PostDeploy still run in the checkout. Retrieve works in the checkout as
+// always, then puts back what the copy had left out: a file left out whole
+// stays as it was, and a changed file gets the org's changes without losing
+// what was taken out of it. If the org changed the very element the copy had
+// changed, Retrieve fails and names the file.
+//
 // # Credentials
 //
 //   - A Dev Hub logged in on the factory's host under the alias given as
@@ -80,6 +89,10 @@ type Options struct {
 	// Dir is the directory in the repository holding sfdx-project.json;
 	// "" = the root.
 	Dir string
+	// Prepare deploys a copy of the project without what a scratch org
+	// can't take, for metadata retrieved in full from a real org; nil
+	// deploys the project as it is. See PrepareOptions.
+	Prepare *PrepareOptions
 	// PermissionSets are assigned to the org's admin after every deploy.
 	PermissionSets []string
 	// Setup are shell commands run once per org, after its first deploy, in
@@ -339,12 +352,27 @@ func (o *Org) Deploy(ctx context.Context, e *env.Environment, src *deploy.Source
 	if err != nil {
 		return nil, err
 	}
+	info := map[string]string{"username": user, "org_id": e.ID}
+	from, adminAccess := dir, false
+	if o.opts.Prepare != nil {
+		pre, err := o.prepare(e.Name, dir)
+		if err != nil {
+			return nil, fmt.Errorf("preparing the project: %w", err)
+		}
+		defer pre.remove()
+		from, adminAccess, info["prepared"] = pre.dir, pre.adminAccess, pre.totals
+	}
 	args := []string{"project", "deploy", "start", "--target-org", user, "--ignore-conflicts", "--wait", o.waitMinutes()}
 	for _, d := range pkgDirs {
 		args = append(args, "--source-dir", d)
 	}
-	if err := o.sf(ctx, dir, nil, args...); err != nil {
+	if err := o.sf(ctx, from, nil, args...); err != nil {
 		return nil, fmt.Errorf("deploying to %s: %w", e.Name, err)
+	}
+	if adminAccess {
+		if err := o.sf(ctx, from, nil, "project", "deploy", "start", "--target-org", user, "--metadata-dir", adminAccessDir, "--wait", o.waitMinutes()); err != nil {
+			return nil, fmt.Errorf("giving the admin of %s its record types and custom fields: %w", e.Name, err)
+		}
 	}
 	if err := o.assignPermissionSets(ctx, user); err != nil {
 		return nil, err
@@ -368,9 +396,63 @@ func (o *Org) Deploy(ctx context.Context, e *env.Environment, src *deploy.Source
 		URL:    e.State[StateInstanceURL],
 		Commit: src.Commit,
 		At:     time.Now(),
-		Info:   map[string]string{"username": user, "org_id": e.ID},
+		Info:   info,
 		State:  state,
 	}, nil
+}
+
+// prepared is a copy of the project made for one deploy.
+type prepared struct {
+	dir         string
+	adminAccess bool
+	totals      string
+	remove      func()
+}
+
+// reportFile marks a copy kept in Prepare.Dir, so nothing else is deleted.
+const reportFile = "report.txt"
+
+// prepare makes the copy Deploy deploys from, and logs what's different.
+func (o *Org) prepare(name, dir string) (*prepared, error) {
+	opts := o.opts.Prepare
+	p, err := newPlan(dir, *opts)
+	if err != nil {
+		return nil, err
+	}
+	out := &prepared{totals: p.report.totals(), remove: func() {}}
+	if opts.Dir == "" {
+		if out.dir, err = os.MkdirTemp("", "hinziel-prepare-*"); err != nil {
+			return nil, err
+		}
+		out.remove = func() { os.RemoveAll(out.dir) }
+	} else {
+		if !filepath.IsLocal(name) || name == "." {
+			return nil, fmt.Errorf("environment name %q can't name a directory in Prepare.Dir", name)
+		}
+		if out.dir, err = filepath.Abs(filepath.Join(opts.Dir, name)); err != nil {
+			return nil, err
+		}
+		if _, err := os.Stat(out.dir); err == nil {
+			if _, err := os.Stat(filepath.Join(out.dir, reportFile)); err != nil {
+				return nil, fmt.Errorf("%s isn't a prepared copy (it has no %s); delete it or change Prepare.Dir", out.dir, reportFile)
+			}
+			if err := os.RemoveAll(out.dir); err != nil {
+				return nil, err
+			}
+		}
+	}
+	if err = p.write(out.dir); err == nil {
+		out.adminAccess, err = p.writeAdminAccess(out.dir)
+	}
+	if err == nil && opts.Dir != "" {
+		err = os.WriteFile(filepath.Join(out.dir, reportFile), []byte(p.report.String()), 0o644)
+	}
+	if err != nil {
+		os.RemoveAll(out.dir)
+		return nil, err
+	}
+	opts.log(p.report.Summary())
+	return out, nil
 }
 
 // packageDirs reads the package directories from sfdx-project.json.
@@ -446,7 +528,8 @@ func (o *Org) revision(ctx context.Context, user string) (string, error) {
 
 // Retrieve brings the changes made in the org since the last deploy into
 // workdir: sf's source tracking there is reset to the revision Deploy
-// remembered, then a tracked retrieve fetches what changed after it.
+// remembered, then a tracked retrieve fetches what changed after it. With
+// Options.Prepare, what the deploy had left out is then put back.
 func (o *Org) Retrieve(ctx context.Context, e *env.Environment, workdir string) error {
 	user := e.State[StateUsername]
 	if user == "" {
@@ -457,13 +540,29 @@ func (o *Org) Retrieve(ctx context.Context, e *env.Environment, workdir string) 
 		rev = "0" // never deployed: everything is a change
 	}
 	dir := filepath.Join(workdir, o.opts.Dir)
+	var p *plan
+	if o.opts.Prepare != nil {
+		// Read before sf writes over it.
+		var err error
+		if p, err = newPlan(dir, *o.opts.Prepare); err != nil {
+			return fmt.Errorf("working out what the deploy left out: %w", err)
+		}
+	}
 	if err := o.sf(ctx, dir, nil, "project", "reset", "tracking", "--target-org", user, "--revision", rev, "--no-prompt"); err != nil {
 		return fmt.Errorf("resetting source tracking: %w", err)
 	}
-	if err := o.sf(ctx, dir, nil, "project", "retrieve", "start", "--target-org", user, "--ignore-conflicts", "--wait", o.waitMinutes()); err != nil {
-		return fmt.Errorf("retrieving from %s: %w", e.Name, err)
+	err := o.sf(ctx, dir, nil, "project", "retrieve", "start", "--target-org", user, "--ignore-conflicts", "--wait", o.waitMinutes())
+	if err != nil {
+		err = fmt.Errorf("retrieving from %s: %w", e.Name, err)
 	}
-	return nil
+	if p != nil { // also after a failed retrieve, which may have written some files
+		notes, restoreErr := p.restore()
+		for _, n := range notes {
+			o.opts.Prepare.log("retrieve: " + n + "\n")
+		}
+		err = errors.Join(err, restoreErr)
+	}
+	return err
 }
 
 // Check verifies the options, that the definition file is readable, and
@@ -479,6 +578,9 @@ func (o *Org) Check(ctx context.Context) error {
 	}
 	if d := o.opts.DurationDays; d < 0 || d > 30 {
 		errs = append(errs, fmt.Errorf("DurationDays is %d; it must be 1 to 30 (0 = 7)", d))
+	}
+	if o.opts.Prepare != nil {
+		errs = append(errs, o.opts.Prepare.check())
 	}
 	if _, err := os.ReadFile(o.opts.Definition); err != nil {
 		errs = append(errs, fmt.Errorf("scratch org definition: %w", err))

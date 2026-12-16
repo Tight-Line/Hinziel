@@ -1034,6 +1034,7 @@ org := scratchorg.New(scratchorg.Options{
 	Packages:       []string{"04tKA000000cCA1YAM"}, // installed before the first deploy
 	PermissionSets: []string{"Client_Admin"},
 	Setup:          []string{"sf data import tree --plan data/plan.json"}, // once per org
+	// Prepare: &scratchorg.PrepareOptions{…}, for a project retrieved in full from a real org (below)
 })
 
 hinziel.Main(hinziel.Factory{
@@ -1976,6 +1977,54 @@ The agent has three ways to handle a change, in order of preference:
    human (`agent.Outcome.ManualSteps`), shown in the PR and the notifications.
    The factory never clicks in production or in shared sandboxes.
 
+**A project retrieved in full from a real org** doesn't deploy to a scratch
+org as it is ([12.8](#128-an-independent-salesforce-consultant)).
+`scratchorg.Options.Prepare` deploys a copy without what a new org can't
+take, and leaves the repository a faithful copy of the source org. It's off
+unless set. **It hasn't been run against a live org yet** (see 12.8).
+
+```go
+Prepare: &scratchorg.PrepareOptions{
+	// Salesforce's own components this org's edition has and a scratch org lacks:
+	// out of the project, and out of the profiles and permission sets that name them.
+	// It also unmarshals from JSON: {"object": […], "field": […], …}.
+	Absent: scratchorg.Absent{Objects: []string{"ActionPlan"}, Fields: []string{"Case.Language"}},
+	LeaveOut: []scratchorg.LeaveOut{{Path: "force-app/main/default/flows/Old.flow-meta.xml", Reason: "needs a package we don't install"}},
+	Patches: []scratchorg.Patch{{Files: "layout", Element: "relatedLists",
+		Pattern: "<relatedList>RelatedSolutionList</relatedList>", Reason: "Solutions is off in a scratch org"}},
+	Dir: "../prepared", // keeps each environment's copy and its report.txt; "" = temporary
+},
+```
+
+- **Built-in rules** hold for any org. They leave out org-wide settings,
+  standard profiles, flow definitions, installed packages, Salesforce's and
+  packages' own components, standard objects nobody customised with their
+  layouts and translations, and sharing rules files without rules. Inside
+  files, they take out folder shares with named users and packages' matching
+  rules, and give a profile without a default app Lightning Sales. `Keep`
+  exempts a path from them. An object counts as customised when it has a
+  custom field, record type, validation rule, field set, button, business
+  process, compact layout, page override or sharing rule; a list view or a
+  layout alone doesn't count, because standard objects come with some.
+- **What depends on the source org** is the factory's to say: `Absent`,
+  `LeaveOut` and `Patches`.
+- **The report** gives every change by reason: a summary on each deploy
+  (`Log`, by default standard error), and all files in `report.txt` with
+  `Dir`. `scratchorg.Prepare(dir, dst, opts)` makes the copy without an org.
+- **The admin's access** is a second, small deploy: standard profiles are
+  left out, so the org's own user gets the admin profile's record types and
+  custom field access separately, before `Setup` loads data.
+- **`Retrieve` works in the checkout, never in the copy.** What the copy left
+  out goes back to what it was, whatever the scratch org returns for it; if
+  the org's version differed, the log says so. A file the copy changed gets
+  the org's changes and keeps what was taken out. Profiles are merged
+  element by element and nothing is removed from them, because a retrieved
+  profile holds only what belongs to the other retrieved components. If the
+  org changed the same element the copy changed, `Retrieve` fails and
+  names the file, to be changed by hand.
+- **Each deploy uses a fresh copy** without source tracking history, with
+  `--ignore-conflicts`, so a redeploy isn't compared with the last one.
+
 ---
 
 ### Scenario D in more detail
@@ -2467,7 +2516,7 @@ to production. None of it needs anything from the client beyond the login.
 | Repository, forge | the consultant's own (`forge/github`), or the client's if it has one |
 | Tracker | the client's, or none: `env up` and working by hand need no tickets |
 | Environment, deployer | `deploy/scratchorg`, with the client's managed packages installed first |
-| Source | retrieved once from production, then pruned until a scratch org builds from it. Converting an unfamiliar org into source quickly is still unsolved |
+| Source | retrieved once from production; `Options.Prepare` deploys a copy without what a scratch org can't take. Converting an unfamiliar org into source quickly is still unsolved |
 | Data | `Setup` seeds the scratch org, optionally with a masked selection of production records from Datadouble |
 | Back to production | a separate command: validate the deploy against production, run the tests it requires, deploy on the consultant's command, and write instructions for what can't be deployed |
 
@@ -2574,7 +2623,13 @@ the sandbox.
    install order isn't in it either.
 2. **A `prepare` step for `deploy/scratchorg`** with the rule classes
    above, each with its reason, applied to a copy so the retrieved source
-   stays a faithful copy of production.
+   stays a faithful copy of production. *Written 2026-12-16, not yet run
+   against a live org:* `scratchorg.Options.Prepare`
+   ([Scenario C](#scenario-c-in-more-detail)). Compared offline with the
+   script that built the first real org, it makes the same copy except for
+   one standard field. Still to prove: a build from nothing through Hinziel,
+   and `Retrieve` after clicks in such an org. What the org lacks is listed
+   by hand until proposal 3.
 3. **A one-pass reference check** that lists what the source names and the
    scratch org lacks, and feeds the `prepare` step, instead of a deploy
    round per missing reference.

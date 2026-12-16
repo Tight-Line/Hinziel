@@ -43,6 +43,8 @@ type fakeOrg struct {
 	Revision                     int // source tracking revision
 	Deploys                      int
 	Clicks                       []click
+	Deployed                     map[string]string // the files of the last project deploy
+	AdminAccess                  map[string]string // the files of the last metadata deploy
 }
 
 // click is a change made in the org by hand, at a tracking revision.
@@ -207,9 +209,18 @@ func fakeCommand(st *fakeState, cwd string, args []string) (any, error) {
 		if _, err := os.Stat(filepath.Join(cwd, "sfdx-project.json")); err != nil {
 			return nil, fmt.Errorf("not in a project: %s", cwd)
 		}
+		if d := flagValue(args, "--metadata-dir"); d != "" {
+			o.AdminAccess = readTree(filepath.Join(cwd, d))
+			o.Revision++
+			return nil, nil
+		}
+		o.Deployed = map[string]string{}
 		for _, d := range flagValues(args, "--source-dir") {
 			if _, err := os.Stat(filepath.Join(cwd, d)); err != nil {
 				return nil, err
+			}
+			for f, text := range readTree(filepath.Join(cwd, d)) {
+				o.Deployed[d+"/"+f] = text
 			}
 		}
 		o.Deploys++
@@ -257,6 +268,21 @@ func fakeCommand(st *fakeState, cwd string, args []string) (any, error) {
 		return map[string]any{"files": files}, nil
 	}
 	return nil, fmt.Errorf("fake sf doesn't know %q", strings.Join(args, " "))
+}
+
+// readTree returns a directory's files by their slash path in it.
+func readTree(dir string) map[string]string {
+	out := map[string]string{}
+	filepath.WalkDir(dir, func(name string, e os.DirEntry, err error) error {
+		if err != nil || e.IsDir() {
+			return err
+		}
+		data, _ := os.ReadFile(name)
+		rel, _ := filepath.Rel(dir, name)
+		out[filepath.ToSlash(rel)] = string(data)
+		return nil
+	})
+	return out
 }
 
 type fixture struct {
