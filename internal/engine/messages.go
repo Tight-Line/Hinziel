@@ -102,7 +102,7 @@ func noChangesQuestion(r *run.Run) string {
 	} else {
 		q += " "
 	}
-	return q + "Could you clarify what should change? Answer in a comment, then resume the run."
+	return q + "Could you clarify what should change?"
 }
 
 // changeRequestMessage is the description of one repo's change request.
@@ -190,12 +190,10 @@ func resultMessage(r *run.Run) core.Message {
 	return msg
 }
 
-func questionMessage(r *run.Run, question string) core.Message {
-	return core.Message{
-		Title: "Hinziel needs input",
-		Body: question + fmt.Sprintf("\n\n_Run `%s` waits for your answer: reply here, if this factory takes answers from comments; "+
-			"or run `answer %s <answer>`._\n", r.ID, r.ID),
-	}
+// questionMessage puts a question on the ticket, whose readers may not know
+// what a run is: how to answer from the command line is in the run's output.
+func questionMessage(question string) core.Message {
+	return core.Message{Title: "Hinziel needs input", Body: question}
 }
 
 func writeManualSteps(b *strings.Builder, r *run.Run) {

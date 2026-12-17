@@ -216,7 +216,7 @@ func TestCommentsStartRuns(t *testing.T) {
 		t.Errorf("runs requested: %v, want %v", d.requests(), want)
 	}
 	r := f.repliesTo("2")
-	if r[0] != "On it, @ante: started run `r1`.\n\n"+ghtracker.Signature || !strings.Contains(r[1], "@luka, I couldn't start a run: ticket already has run") {
+	if r[0] != "On it, @ante.\n\n"+ghtracker.Signature || !strings.Contains(r[1], "@luka, I couldn't start a run: ticket already has run") {
 		t.Errorf("replies on #2: %q", r)
 	}
 	for _, issue := range []string{"1", "3", "4", "6", "7", "9"} {
@@ -329,7 +329,7 @@ func TestCommentsAnswer(t *testing.T) {
 	}; !slices.Equal(answers, want) {
 		t.Errorf("answers: %q, want %q", answers, want)
 	}
-	if r := f.repliesTo("1"); !strings.HasPrefix(r[0], "Thanks, @ante: run `r7` continues.") {
+	if r := f.repliesTo("1"); !strings.HasPrefix(r[0], "Thanks, @ante. I'll carry on from here.") {
 		t.Errorf("reply on #1: %q", r)
 	}
 	if r := f.repliesTo("2"); len(r) > 0 {

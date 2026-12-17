@@ -681,8 +681,8 @@ func TestAnswerGoesToTheStepThatAsked(t *testing.T) {
 	if r.Status != run.StatusNeedsInput || r.Question == nil || *r.Question != (run.Question{ID: "login", Step: StepProvisionEnvironment}) {
 		t.Fatalf("status %s, question %+v", r.Status, r.Question)
 	}
-	if c := f.tracker.Comments("T-1"); len(c) != 1 || !strings.Contains(c[0].Body, "https://login.test") || !strings.Contains(c[0].Body, "answer "+string(r.ID)) {
-		t.Fatalf("question not posted: %+v", c)
+	if c := f.tracker.Comments("T-1"); len(c) != 1 || !strings.Contains(c[0].Body, "https://login.test") || strings.Contains(c[0].Body, string(r.ID)) {
+		t.Fatalf("want only the question: %+v", c)
 	}
 
 	// A bad answer gets the question again, and is forgotten.

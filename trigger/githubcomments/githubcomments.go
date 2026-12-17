@@ -245,8 +245,8 @@ func (t *Trigger) poll(ctx context.Context, d trigger.Dispatcher, mention *regex
 
 // start submits a run for the issue and replies on it.
 func (t *Trigger) start(ctx context.Context, d trigger.Dispatcher, issue, by string) error {
-	id, err := d.Submit(ctx, run.Request{Ticket: tracker.TicketRef{ID: issue}, RequestedBy: "github:" + by})
-	reply := fmt.Sprintf("On it, @%s: started run `%s`.", by, id)
+	_, err := d.Submit(ctx, run.Request{Ticket: tracker.TicketRef{ID: issue}, RequestedBy: "github:" + by})
+	reply := fmt.Sprintf("On it, @%s.", by)
 	if err != nil {
 		reply = fmt.Sprintf("@%s, I couldn't start a run: %v", by, err)
 	}
@@ -256,11 +256,11 @@ func (t *Trigger) start(ctx context.Context, d trigger.Dispatcher, issue, by str
 // answer passes the comment on to the issue's run as its answer, and reports
 // whether a run was waiting for one. When none is, the comment gets no reply.
 func (t *Trigger) answer(ctx context.Context, d trigger.Dispatcher, issue, by, text string) (bool, error) {
-	id, err := d.Answer(ctx, tracker.TicketRef{ID: issue}, text, "github:"+by)
+	_, err := d.Answer(ctx, tracker.TicketRef{ID: issue}, text, "github:"+by)
 	if errors.Is(err, trigger.ErrNoQuestion) {
 		return false, nil
 	}
-	reply := fmt.Sprintf("Thanks, @%s: run `%s` continues.", by, id)
+	reply := fmt.Sprintf("Thanks, @%s. I'll carry on from here.", by)
 	if err != nil {
 		reply = fmt.Sprintf("@%s, I couldn't take that answer: %v", by, err)
 	}

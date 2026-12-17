@@ -581,7 +581,7 @@ func (x *execution) fail(ctx context.Context, rec *run.StepRecord, err error) er
 			return serr
 		}
 		x.logf(rec.Name, "needs input: %s", needs.Question)
-		x.ticketComment(ctx, questionMessage(x.r, needs.Question))
+		x.ticketComment(ctx, questionMessage(needs.Question))
 		x.moveTicket(ctx, tracker.StageBlocked)
 		x.emit(ctx, notify.EventRunNeedsInput)
 		return nil
