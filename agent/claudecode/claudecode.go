@@ -80,7 +80,7 @@ Everything else in the project's instructions still applies, such as coding conv
 
 When you have finished, write a JSON object to the file named by the HINZIEL_OUTCOME environment variable:
 {"summary": "...", "commit_message": "...", "manual_steps": ["..."], "question": ""}
-- summary: Markdown for the reviewers of the merge request: what you changed, why, and how you tested it.
+- summary: Markdown for the reviewers of the merge request and the people on the ticket: what you changed, why, and how you tested it.
 - commit_message: optional; used for anything Hinziel commits after you.
 - manual_steps: things a human must do that the change can't carry, such as a secret to set in production. Empty if none.
 - question: leave empty, unless you can't continue without a decision from a human. Then don't guess: commit and push whatever is useful, put your question here, and stop. Hinziel posts it on the ticket and runs you again once it's answered.`

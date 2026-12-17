@@ -156,7 +156,7 @@ func relatedMessage(r *run.Run, repo string) core.Message {
 	return core.Message{Body: b.String(), Links: links}
 }
 
-// publishMessage announces the result on the change requests and the ticket.
+// publishMessage announces the result on the change requests.
 func publishMessage(r *run.Run) core.Message {
 	var b strings.Builder
 	var links []core.Link
@@ -177,6 +177,17 @@ func publishMessage(r *run.Run) core.Message {
 	writeManualSteps(&b, r)
 	writeActions(&b, r)
 	return core.Message{Title: "Hinziel: " + r.Ticket.Key + " is ready for review", Body: b.String(), Links: links}
+}
+
+// resultMessage is publishMessage for the ticket: it starts with the agent's
+// summary, which the change requests have in their descriptions. Whoever
+// asked for the change may never open those.
+func resultMessage(r *run.Run) core.Message {
+	msg := publishMessage(r)
+	if r.Outcome != nil && strings.TrimSpace(r.Outcome.Summary) != "" {
+		msg.Body = strings.TrimSpace(r.Outcome.Summary) + "\n\n" + msg.Body
+	}
+	return msg
 }
 
 func questionMessage(r *run.Run, question string) core.Message {

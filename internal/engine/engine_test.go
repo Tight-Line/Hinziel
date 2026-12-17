@@ -268,6 +268,15 @@ func TestAcceptanceTwoReposEndToEnd(t *testing.T) {
 	if len(comments) != 1 || !strings.Contains(comments[0].Body, cr.URL) || !strings.Contains(comments[0].Body, wantURL) {
 		t.Errorf("ticket comments: %+v", comments)
 	}
+	// The summary is for the ticket; the change request has it already.
+	if !strings.HasPrefix(comments[0].Body, "Added CSV export.\n\n**Changes**") {
+		t.Errorf("the ticket lacks the summary: %q", comments[0].Body)
+	}
+	for _, c := range f.api.Comments(cr.ID) {
+		if strings.Contains(c.Body, "Added CSV export.") {
+			t.Errorf("the change request got the summary twice: %q", c.Body)
+		}
+	}
 	if !slices.ContainsFunc(f.tracker.Links("T-1"), func(l core.Link) bool { return l.URL == cr.URL }) {
 		t.Errorf("ticket links: %+v", f.tracker.Links("T-1"))
 	}

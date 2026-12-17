@@ -320,7 +320,7 @@ when no deployer implements `Retriever`).
 | `finalize_branch` | per repo, a safety net: commit anything `retrieve` pulled in or the agent left uncommitted, and push. Repos without changes are dropped and their run branch deleted. No changes in any repo means `needs_input` | `Commits` |
 | `open_change_request` | `Forge.OpenChangeRequest` for every changed repo (idempotent per branch). With several, each MR links to the others | `ChangeRequests` |
 | `deploy` | every deployer deploys its repo's final commit, so what testers see is exactly what's in the MRs. A deployer is skipped if the agent already deployed that commit | `Deployments` |
-| `publish` | add the endpoint URLs to every MR and the ticket, move the ticket to "in review" | — |
+| `publish` | add the endpoint URLs to every MR and the ticket, and the agent's summary to the ticket, move the ticket to "in review" | — |
 
 The environment comes first because the agent works in it. A consequence: if
 provisioning fails, the run fails before any code is written and no MR is

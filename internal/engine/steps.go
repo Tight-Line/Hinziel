@@ -577,7 +577,7 @@ func (x *execution) publish(ctx context.Context) error {
 			return fmt.Errorf("repo %s: %w", cfg.Name, err)
 		}
 	}
-	if err := x.p.Tracker.Comment(ctx, x.ticketID(), msg); err != nil {
+	if err := x.p.Tracker.Comment(ctx, x.ticketID(), resultMessage(x.r)); err != nil {
 		return err
 	}
 	if l, ok := x.p.Tracker.(tracker.Linker); ok {
