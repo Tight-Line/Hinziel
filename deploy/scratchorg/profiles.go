@@ -14,6 +14,7 @@ import (
 	"path"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 )
 
@@ -42,6 +43,10 @@ func profileRecordFile(orgID string) (string, error) {
 	if orgID == "" || !filepath.IsLocal(orgID) {
 		return "", fmt.Errorf("org ID %q can't name a file", orgID)
 	}
+	return profileRecordFileNamed(orgID[:min(15, len(orgID))])
+}
+
+func profileRecordFileNamed(name string) (string, error) {
 	state := os.Getenv("XDG_STATE_HOME")
 	if state == "" {
 		home, err := os.UserHomeDir()
@@ -50,7 +55,7 @@ func profileRecordFile(orgID string) (string, error) {
 		}
 		state = filepath.Join(home, ".local", "state")
 	}
-	return filepath.Join(state, "hinziel", "scratchorg", orgID[:min(15, len(orgID))]+"-profiles.json"), nil
+	return filepath.Join(state, "hinziel", "scratchorg", name+"-profiles.json"), nil
 }
 
 func forgetProfiles(orgID string) error {
@@ -66,8 +71,9 @@ func forgetProfiles(orgID string) error {
 
 // recordProfiles keeps how the org returns the deployed profiles. The
 // project is deployed by now, so a failure is logged and doesn't fail the
-// deploy; Retrieve then finds no record.
-func (o *Org) recordProfiles(ctx context.Context, orgID, user, rev string, p *plan) {
+// deploy; Retrieve then finds no record. shared names a record other orgs
+// made from the same snapshot can use too, which is kept; "" = none.
+func (o *Org) recordProfiles(ctx context.Context, orgID, shared, user, rev string, p *plan) {
 	err := func() error {
 		if err := forgetProfiles(orgID); err != nil {
 			return err
@@ -83,31 +89,94 @@ func (o *Org) recordProfiles(ctx context.Context, orgID, user, rev string, p *pl
 		if r.Version, err = p.apiVersion(); err != nil {
 			return err
 		}
+		if r.Profiles = sharedProfiles(shared, &r); r.Profiles != nil {
+			return r.save(file)
+		}
 		if r.Profiles, err = o.fetchProfiles(ctx, user, r.Version, r.Members); err != nil {
 			return err
 		}
-		after, err := o.revision(ctx, user)
+		changed, err := o.profilesChanged(ctx, user, rev, r.Members)
 		if err != nil {
 			return err
 		}
-		if after != rev {
+		if changed {
 			return errors.New("the org was changed at the same time")
 		}
-		data, err := json.Marshal(r)
-		if err != nil {
-			return err
+		if shared != "" {
+			sharedFile, err := profileRecordFileNamed(shared)
+			if err != nil {
+				return err
+			}
+			if err := r.save(sharedFile); err != nil {
+				return err
+			}
 		}
-		if err := os.MkdirAll(filepath.Dir(file), 0o700); err != nil {
-			return err
-		}
-		if err := os.WriteFile(file+".tmp", data, 0o600); err != nil {
-			return err
-		}
-		return os.Rename(file+".tmp", file)
+		return r.save(file)
 	}()
 	if err != nil {
 		o.opts.Prepare.log(fmt.Sprintf("warning: how the org returns its profiles wasn't recorded, so until the next deploy a retrieve can't bring back all changes to them: %v\n", err))
 	}
+}
+
+// profilesChanged reports whether anything a profile is made of changed after
+// rev. Other changes don't count: Salesforce itself adds its default
+// DigitalExperience content to an org a minute or two after creating it.
+func (o *Org) profilesChanged(ctx context.Context, user, rev string, members map[string][]string) (bool, error) {
+	types := slices.AppendSeq([]string{"CustomField", "RecordType"}, maps.Keys(members))
+	slices.Sort(types)
+	last, err := o.revision(ctx, user, types...)
+	if err != nil {
+		return false, err
+	}
+	was, err := strconv.ParseInt(rev, 10, 64)
+	if err != nil {
+		return false, err
+	}
+	now, err := strconv.ParseInt(last, 10, 64)
+	return now > was, err
+}
+
+// sharedProfiles returns the profiles of the shared record, if there is one
+// made with r's manifest.
+func sharedProfiles(shared string, r *profileRecord) map[string]string {
+	if shared == "" {
+		return nil
+	}
+	file, err := profileRecordFileNamed(shared)
+	if err != nil {
+		return nil
+	}
+	data, err := os.ReadFile(file)
+	if err != nil {
+		return nil
+	}
+	var s profileRecord
+	if json.Unmarshal(data, &s) != nil || s.Version != r.Version || !maps.EqualFunc(s.Members, r.Members, slices.Equal) {
+		return nil
+	}
+	return s.Profiles
+}
+
+func (r *profileRecord) save(file string) error {
+	data, err := json.Marshal(r)
+	if err != nil {
+		return err
+	}
+	if err := os.MkdirAll(filepath.Dir(file), 0o700); err != nil {
+		return err
+	}
+	tmp, err := os.CreateTemp(filepath.Dir(file), filepath.Base(file)+".*.tmp") // mode 0600
+	if err != nil {
+		return err
+	}
+	_, err = tmp.Write(data)
+	if err = errors.Join(err, tmp.Close()); err == nil {
+		err = os.Rename(tmp.Name(), file)
+	}
+	if err != nil {
+		os.Remove(tmp.Name())
+	}
+	return err
 }
 
 func readProfileRecord(orgID, rev string) (*profileRecord, error) {

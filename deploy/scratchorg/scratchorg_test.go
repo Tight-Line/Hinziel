@@ -18,6 +18,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/Tight-Line/hinziel/core"
 
@@ -41,7 +42,9 @@ type fakeOrg struct {
 	OrgID, Username, Description string
 	Active, LoggedIn             bool
 	Packages, PermSets           []string
-	Revision                     int // source tracking revision
+	Revision                     int  // source tracking revision
+	OwnRevision                  int  // the revision of what Salesforce itself added later
+	AddsItsOwn                   bool // Salesforce adds something while profiles are retrieved
 	Deploys                      int
 	Clicks                       []click
 	Deployed                     map[string]string // the files of the last project deploy
@@ -65,6 +68,8 @@ type fakeState struct {
 	HubLoggedOut bool     // the Dev Hub needs logging in
 	HubLogins    []string // SFDX auth URLs and aliases it was logged in with
 	Fail         string   // what fails: a package's ID, a metadata directory's name or "project"
+	CutShort     int      // how many times logging in to a new org fails
+	Incomplete   string   // the creation that can be resumed, by ScratchOrgInfo ID
 	Slow         string   // a package that's still installing when sf stops waiting
 }
 
@@ -133,8 +138,12 @@ func fakeCommand(st *fakeState, cwd string, args []string) (any, error) {
 			return nil, fmt.Errorf("no org %s", target)
 		}
 		var m any
-		if o.Revision > 0 {
-			m = o.Revision
+		last := o.Revision
+		if !strings.Contains(query, "MemberType IN ") {
+			last = max(last, o.OwnRevision)
+		}
+		if last > 0 {
+			m = last
 		}
 		return map[string]any{"records": []map[string]any{{"m": m}}}, nil
 	case strings.HasPrefix(cmd, "org login sfdx-url "):
@@ -182,7 +191,28 @@ func fakeCommand(st *fakeState, cwd string, args []string) (any, error) {
 		n := len(st.Orgs) + 1
 		o := &fakeOrg{OrgID: fmt.Sprintf("00D%012d", n), Username: fmt.Sprintf("test-%d@example.com", n), Description: flagValue(args, "--description"), Active: true, LoggedIn: true}
 		st.Orgs = append(st.Orgs, o)
+		if st.CutShort > 0 {
+			st.CutShort--
+			o.LoggedIn, st.Incomplete = false, "2SR"+o.OrgID[3:]
+			return nil, fmt.Errorf("Stay Tuned... We are setting things up.")
+		}
 		return map[string]string{"orgId": o.OrgID + "AAA", "username": o.Username}, nil
+	case strings.HasPrefix(cmd, "org resume scratch "):
+		id := flagValue(args, "--job-id")
+		if id == "" || id != st.Incomplete {
+			return nil, fmt.Errorf("no incomplete creation %s", id)
+		}
+		if st.CutShort > 0 {
+			st.CutShort--
+			return nil, fmt.Errorf("Stay Tuned... We are setting things up.")
+		}
+		for _, o := range st.Orgs {
+			if "2SR"+o.OrgID[3:] == id {
+				o.LoggedIn = true
+			}
+		}
+		st.Incomplete = ""
+		return nil, nil
 	case strings.HasPrefix(cmd, "org display "):
 		o := st.org(target)
 		if o == nil || !o.LoggedIn {
@@ -322,6 +352,9 @@ func fakeCommand(st *fakeState, cwd string, args []string) (any, error) {
 func fakeProfiles(o *fakeOrg, cwd string, args []string) (any, error) {
 	if o.ProfilesFail { // as sf does: exit code 0
 		return map[string]any{"status": "Failed", "success": false, "errorMessage": "too many files"}, nil
+	}
+	if o.AddsItsOwn {
+		o.OwnRevision = o.Revision + 5
 	}
 	manifest, err := os.ReadFile(filepath.Join(cwd, flagValue(args, "--manifest")))
 	if err != nil {
@@ -552,6 +585,35 @@ func TestEnsureNeedsTheOrgLoggedIn(t *testing.T) {
 	_, err := f.org.Ensure(f.ctx, env.Spec{Name: "hz-sf-t-1"})
 	if err == nil || !strings.Contains(err.Error(), "isn't logged in on this host") {
 		t.Errorf("want a clear error, got %v", err)
+	}
+}
+
+// sf gives up on an org whose address isn't ready, after creating it.
+func TestEnsureResumesACreationCutShort(t *testing.T) {
+	defer func(d time.Duration) { resumePause = d }(resumePause)
+	resumePause = time.Millisecond
+	f := newFixture(t)
+	spec := env.Spec{Name: "hz-t-1"}
+	f.save(&fakeState{CutShort: 3})
+	e, err := f.org.Ensure(f.ctx, spec)
+	if err != nil || e.State[stateNew] != "yes" {
+		t.Fatalf("%+v, %v", e, err)
+	}
+	if err := f.org.Destroy(f.ctx, e); err != nil {
+		t.Fatal(err)
+	}
+
+	// When it keeps failing, the next run resumes it.
+	f.save(&fakeState{CutShort: 6})
+	if _, err := f.org.Ensure(f.ctx, spec); err == nil || !strings.Contains(err.Error(), "Stay Tuned") {
+		t.Fatalf("got %v", err)
+	}
+	e, err = f.org.Ensure(f.ctx, spec)
+	if err != nil || e.State[stateNew] != "yes" {
+		t.Fatalf("%+v, %v", e, err)
+	}
+	if n := len(f.calls("org create scratch")); n != 1 {
+		t.Errorf("%d orgs created, want 1", n)
 	}
 }
 
@@ -831,7 +893,8 @@ func TestEnsureAsksForADevHubLogin(t *testing.T) {
 		return "@hinziel http://localhost:1717/OauthRedirect?code=" + url.QueryEscape(code) + "&state=" + state + " thanks"
 	}
 
-	first := ask(f.ctx, "isn't logged in")
+	f.org.opts.LoginNote = "@ana, this one is for you."
+	first := ask(f.ctx, "@ana, this one is for you.\n\n**Dev Hub `hub` isn't logged in")
 	ask(answer("I logged in!"), "has no address")
 	second := ask(answer(redirect("good-code", first.Get("state"))), "older login link")
 	third := ask(answer(redirect("old-code", second.Get("state"))), "may have expired")

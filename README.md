@@ -2011,6 +2011,35 @@ BeforeDeploy: []string{"../packages/remove-standard-duplicate-rules"},
 - **The pre-step files are the team's to supply.** NPSP's are in its own
   repository, under `unpackaged/pre`.
 
+**Starting from a snapshot.** Packages and a large first deploy can take half
+an hour. A Salesforce snapshot is a saved copy of a finished org: name one in
+the definition file (`{"orgName": "…", "snapshot": "mybase"}`) and every new
+org starts with what it holds. `Ensure` skips the packages it finds. To skip
+the first deploy too, say which project the snapshot was made from:
+
+```go
+Definition:      "config/snapshot-scratch-def.json",
+SnapshotProject: "3f1c09aa52be7d10", // scratchorg.New(opts).Fingerprint(checkout)
+```
+
+- **Only an identical project is skipped,** and only in an org nothing was
+  deployed to yet. The fingerprint covers the project as `Prepare` leaves it,
+  the admin's access and `BeforeDeploy`. If anything differs, all of it is
+  deployed as always, and the log gives both fingerprints.
+- **The snapshot and its fingerprint change together.** Make the snapshot of
+  an org this checkout was deployed to, then set both. Hinziel can't check
+  that the snapshot really holds the project.
+- **Records in the snapshot** are in every org. Take the command that loads
+  them out of `Setup`, or they're there twice.
+- **Profiles are read once per snapshot,** not once per org, unless `Setup` or
+  `PostDeploy` is set, which could change them.
+- **Salesforce adds content of its own** to a new org a minute or two after
+  creating it (`DigitalExperience`: `DefaultWidgetBrandSpace` and
+  `DefaultWidgetSpace`, seen once). A full deploy outlasts that; without one,
+  `Retrieve` takes it for a change. Put both in `.forceignore`.
+- **Salesforce's limits:** a snapshot belongs to one Dev Hub, where it has to
+  be turned on, expires, and can't be made of an org that came from one.
+
 **A project retrieved in full from a real org** doesn't deploy to a scratch
 org as it is ([12.8](#128-an-independent-salesforce-consultant)).
 `scratchorg.Options.Prepare` deploys a copy without what a new org can't

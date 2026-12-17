@@ -29,6 +29,11 @@
 // back, and nothing says so. Settings that matter belong in the scratch org
 // definition or the source.
 //
+// A definition that names a Salesforce snapshot gives orgs that start with
+// the packages and the project already in them. Ensure skips the packages it
+// finds; with Options.SnapshotProject, Deploy skips the project too. See
+// snapshot.go.
+//
 // With Options.Prepare, Deploy deploys a fresh copy of the project without
 // what a scratch org can't take. The copy has no source tracking history, so
 // nothing in it conflicts, and nothing is ever retrieved into it. Setup and
@@ -97,6 +102,14 @@ type Options struct {
 	// Definition is the scratch org definition file on the factory's host,
 	// usually the project's config/project-scratch-def.json.
 	Definition string
+	// SnapshotProject is for a Definition that names a snapshot: the
+	// fingerprint (Org.Fingerprint) of the project the snapshot's org had.
+	// Deploy skips deploying that same project to a new org, which has it
+	// already; a changed project, or an org deployed to before, gets a full
+	// deploy as always. Change it only together with the snapshot: a wrong
+	// value leaves an org without what's missing in its snapshot.
+	// "" = always deploy.
+	SnapshotProject string
 	// DurationDays is how long an org lives before Salesforce deletes it,
 	// 1 to 30; 0 = 7. A run that finds its org expired gets a new one.
 	DurationDays int
@@ -139,6 +152,9 @@ type Options struct {
 	// asks a human for when the Dev Hub isn't logged in (see Credentials);
 	// "" = https://login.salesforce.com.
 	LoginURL string
+	// LoginNote starts that request on the ticket: who should log in, say
+	// "@ana, this one is for you", when the ticket's readers can't.
+	LoginNote string
 }
 
 // Keys in Environment.State.
@@ -147,6 +163,7 @@ const (
 	StateInstanceURL = "scratchorg.instance_url"
 	stateBefore      = "scratchorg.before_deploy" // "done" once BeforeDeploy was deployed
 	stateSetup       = "scratchorg.setup"         // "done" once Setup ran
+	stateNew         = "scratchorg.new"           // "yes" until the first deploy
 	stateRevision    = "scratchorg.revision"      // source tracking revision after the last deploy
 )
 
@@ -228,12 +245,19 @@ func (o *Org) Ensure(ctx context.Context, spec env.Spec) (*env.Environment, erro
 	if err != nil {
 		return nil, err
 	}
+	state := map[string]string{}
 	if info == nil {
-		if err := o.create(ctx, spec.Name); err != nil {
+		state[stateNew] = "yes"
+		createErr := o.create(ctx, spec.Name)
+		if info, err = o.find(ctx, spec.Name); createErr != nil && (err != nil || info == nil) {
+			return nil, createErr
+		} else if err != nil {
 			return nil, err
 		}
-		if info, err = o.find(ctx, spec.Name); err != nil {
-			return nil, err
+		if createErr != nil {
+			if err := o.resume(ctx, info, 5); err != nil {
+				return nil, fmt.Errorf("%w; resuming: %v", createErr, err)
+			}
 		}
 		if info == nil {
 			return nil, fmt.Errorf("scratch org for %s was created, but Dev Hub %s doesn't list it as active", spec.Name, o.opts.DevHub)
@@ -242,18 +266,28 @@ func (o *Org) Ensure(ctx context.Context, spec env.Spec) (*env.Environment, erro
 	var org struct {
 		InstanceURL string `json:"instanceUrl"`
 	}
-	if err := o.sf(ctx, "", &org, "org", "display", "--target-org", info.SignupUsername); err != nil {
+	display := func() error {
+		return o.sf(ctx, "", &org, "org", "display", "--target-org", info.SignupUsername)
+	}
+	err = display()
+	if err != nil && state[stateNew] == "" && o.resume(ctx, info, 1) == nil {
+		// Its creation was cut short on this host, so nothing was deployed.
+		state[stateNew] = "yes"
+		err = display()
+	}
+	if err != nil {
 		return nil, fmt.Errorf("scratch org %s (%s) exists, but isn't logged in on this host; destroy the environment to start over: %w", spec.Name, info.SignupUsername, err)
 	}
 	if err := o.installPackages(ctx, info.SignupUsername); err != nil {
 		return nil, err
 	}
+	state[StateUsername], state[StateInstanceURL] = info.SignupUsername, org.InstanceURL
 	return &env.Environment{
 		Name:      spec.Name,
 		Provider:  "scratchorg",
 		ID:        info.ScratchOrg,
 		Endpoints: map[string]string{"org": org.InstanceURL},
-		State:     map[string]string{StateUsername: info.SignupUsername, StateInstanceURL: org.InstanceURL},
+		State:     state,
 	}, nil
 }
 
@@ -295,6 +329,26 @@ func (o *Org) create(ctx context.Context, name string) error {
 		return fmt.Errorf("creating scratch org %s: %w", name, err)
 	}
 	return nil
+}
+
+// resumePause is between two tries to resume. A variable for the tests.
+var resumePause = 30 * time.Second
+
+// resume finishes an org creation that sf gave up on although the org is
+// active: sf can fail to log in to an org whose address Salesforce is still
+// setting up. It works only on the host that started the creation.
+func (o *Org) resume(ctx context.Context, info *scratchOrgInfo, tries int) error {
+	for i := 1; ; i++ {
+		err := o.sf(ctx, "", nil, "org", "resume", "scratch", "--job-id", info.ID, "--wait", o.waitMinutes())
+		if err == nil || i >= tries {
+			return err
+		}
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(resumePause):
+		}
+	}
 }
 
 // Destroy deletes the environment's scratch org through the Dev Hub, which
@@ -368,31 +422,21 @@ func (o *Org) Deploy(ctx context.Context, e *env.Environment, src *deploy.Source
 		defer pre.remove()
 		from, adminAccess, info["prepared"] = pre.dir, pre.adminAccess, pre.totals
 	}
-	if e.State[stateBefore] != "done" {
-		for i, d := range o.opts.BeforeDeploy {
-			// Deleting what's already gone is a warning, which sf fails a
-			// deploy for unless told not to.
-			if err := o.deployMetadata(ctx, user, d, "--ignore-warnings"); err != nil {
-				return nil, fmt.Errorf("before the deploy to %s, step %d of %d, %s: %w", e.Name, i+1, len(o.opts.BeforeDeploy), d, err)
-			}
-		}
+	skip, err := o.inSnapshot(e.State[stateNew] == "yes", from)
+	if err != nil {
+		return nil, err
 	}
-	args := []string{"project", "deploy", "start", "--target-org", user, "--ignore-conflicts", "--wait", o.waitMinutes()}
-	for _, d := range pkgDirs {
-		args = append(args, "--source-dir", d)
-	}
-	if err := o.sf(ctx, from, nil, args...); err != nil {
-		return nil, fmt.Errorf("deploying to %s: %w", e.Name, err)
-	}
-	if adminAccess {
-		if err := o.sf(ctx, from, nil, "project", "deploy", "start", "--target-org", user, "--metadata-dir", adminAccessDir, "--wait", o.waitMinutes()); err != nil {
-			return nil, fmt.Errorf("giving the admin of %s its record types and custom fields: %w", e.Name, err)
-		}
+	shared := ""
+	if skip {
+		info["skipped"] = "the snapshot already has this project"
+		shared = o.sharedProfilesID()
+	} else if err := o.deployProject(ctx, e, user, from, pkgDirs, adminAccess); err != nil {
+		return nil, err
 	}
 	if err := o.assignPermissionSets(ctx, user); err != nil {
 		return nil, err
 	}
-	state := map[string]string{}
+	state := map[string]string{stateNew: ""}
 	if len(o.opts.BeforeDeploy) > 0 {
 		state[stateBefore] = "done"
 	}
@@ -411,7 +455,7 @@ func (o *Org) Deploy(ctx context.Context, e *env.Environment, src *deploy.Source
 	}
 	state[stateRevision] = rev
 	if pre != nil {
-		o.recordProfiles(ctx, e.ID, user, rev, pre.plan)
+		o.recordProfiles(ctx, e.ID, shared, user, rev, pre.plan)
 	}
 	return &deploy.Deployment{
 		URL:    e.State[StateInstanceURL],
@@ -420,6 +464,33 @@ func (o *Org) Deploy(ctx context.Context, e *env.Environment, src *deploy.Source
 		Info:   info,
 		State:  state,
 	}, nil
+}
+
+// deployProject deploys BeforeDeploy if that's still to be done, the project
+// in from, and the admin's access.
+func (o *Org) deployProject(ctx context.Context, e *env.Environment, user, from string, pkgDirs []string, adminAccess bool) error {
+	if e.State[stateBefore] != "done" {
+		for i, d := range o.opts.BeforeDeploy {
+			// Deleting what's already gone is a warning, which sf fails a
+			// deploy for unless told not to.
+			if err := o.deployMetadata(ctx, user, d, "--ignore-warnings"); err != nil {
+				return fmt.Errorf("before the deploy to %s, step %d of %d, %s: %w", e.Name, i+1, len(o.opts.BeforeDeploy), d, err)
+			}
+		}
+	}
+	args := []string{"project", "deploy", "start", "--target-org", user, "--ignore-conflicts", "--wait", o.waitMinutes()}
+	for _, d := range pkgDirs {
+		args = append(args, "--source-dir", d)
+	}
+	if err := o.sf(ctx, from, nil, args...); err != nil {
+		return fmt.Errorf("deploying to %s: %w", e.Name, err)
+	}
+	if adminAccess {
+		if err := o.sf(ctx, from, nil, "project", "deploy", "start", "--target-org", user, "--metadata-dir", adminAccessDir, "--wait", o.waitMinutes()); err != nil {
+			return fmt.Errorf("giving the admin of %s its record types and custom fields: %w", e.Name, err)
+		}
+	}
+	return nil
 }
 
 // prepared is a copy of the project made for one deploy.
@@ -532,14 +603,19 @@ func (o *Org) assignPermissionSets(ctx context.Context, user string) error {
 	return nil
 }
 
-// revision is the org's latest source tracking revision.
-func (o *Org) revision(ctx context.Context, user string) (string, error) {
+// revision is the org's latest source tracking revision, or the latest of
+// these metadata types.
+func (o *Org) revision(ctx context.Context, user string, types ...string) (string, error) {
+	query := "SELECT MAX(RevisionCounter) m FROM SourceMember"
+	if len(types) > 0 {
+		query += " WHERE MemberType IN ('" + strings.Join(types, "','") + "')"
+	}
 	var res struct {
 		Records []struct {
 			Max *float64 `json:"m"`
 		} `json:"records"`
 	}
-	if err := o.sf(ctx, "", &res, "data", "query", "--target-org", user, "--use-tooling-api", "--query", "SELECT MAX(RevisionCounter) m FROM SourceMember"); err != nil {
+	if err := o.sf(ctx, "", &res, "data", "query", "--target-org", user, "--use-tooling-api", "--query", query); err != nil {
 		return "", fmt.Errorf("reading the source tracking revision: %w", err)
 	}
 	if len(res.Records) == 0 || res.Records[0].Max == nil {
@@ -610,7 +686,7 @@ func (o *Org) Check(ctx context.Context) error {
 	if o.opts.Prepare != nil {
 		errs = append(errs, o.opts.Prepare.check())
 	}
-	errs = append(errs, o.checkPackages())
+	errs = append(errs, o.checkPackages(), o.checkSnapshot())
 	if _, err := os.ReadFile(o.opts.Definition); err != nil {
 		errs = append(errs, fmt.Errorf("scratch org definition: %w", err))
 	}

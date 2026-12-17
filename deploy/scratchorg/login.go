@@ -99,7 +99,11 @@ func (o *Org) devHubLogin(ctx context.Context, cause error) error {
 	if err != nil {
 		return fmt.Errorf("%w; and asking for a login failed: %v", cause, err)
 	}
-	return &core.NeedsInputError{ID: o.loginQuestionID(), Question: fmt.Sprintf(`**%s.** I need it to create this ticket's scratch org.
+	note := o.opts.LoginNote
+	if note != "" {
+		note += "\n\n"
+	}
+	return &core.NeedsInputError{ID: o.loginQuestionID(), Question: note + fmt.Sprintf(`**%s.** I need it to create this ticket's scratch org.
 
 1. Open [this login link](%s) and log in as a user of the Dev Hub's org with Dev Hub access.
 2. Your browser then ends on a page at `+"`%s?code=…`"+` that doesn't load. That's expected.
