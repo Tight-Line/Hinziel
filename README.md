@@ -481,7 +481,7 @@ the question and keeps it on the run; the answer goes back to that
 component alone, as `core.Answer(ctx, ID)` when its step runs again, and is
 forgotten once the step passes or asks again. It's given with `answer
 <run-id> <answer>`, or by a trigger (`Dispatcher.Answer`): with
-`trigger/githubcomments`, a comment on the issue that mentions the factory.
+`trigger/githubcomments`, the next comment anyone makes on the issue.
 `deploy/scratchorg` asks this way for a Dev Hub login on a host that has
 none, so a factory in a client's infrastructure needs no connected app.
 

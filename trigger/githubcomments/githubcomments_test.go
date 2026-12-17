@@ -309,23 +309,33 @@ func TestCommentsAnswer(t *testing.T) {
 
 	url := "http://localhost:1717/OauthRedirect?code=abc%3D&state=42"
 	f.comment("ante", "1", "@hinziel "+url)
-	f.comment("ante", "2", "@hinziel thanks for the help!") // nothing asked: only talk
-	f.comment("ante", "1", "here it is: "+url)              // no mention
+	f.comment("ante", "2", "@hinziel thanks for the help!")          // nothing asked: only talk
+	f.comment("dana", "1", "please implement it for staff only")     // no mention needed
+	f.comment("dana", "1", "@hinziel implement the second one")      // an answer too: the run waits
+	f.comment("hinziel", "1", "A question?\n\n"+ghtracker.Signature) // never its own
+	f.comment("dana", "2", "we should implement this")               // nothing asked, and no mention: no run
 
-	eventually(t, "a reply on #1", func() bool { return len(f.repliesTo("1")) == 1 })
+	eventually(t, "replies on #1", func() bool { return len(f.repliesTo("1")) == 3 })
 	f.comment("ante", "3", "@hinziel implement") // handled after the others
 	eventually(t, "a reply on #3", func() bool { return len(f.repliesTo("3")) == 1 })
 
 	d.mu.Lock()
 	answers := slices.Clone(d.answers)
 	d.mu.Unlock()
-	if want := []string{"1: " + url + " by github:ante"}; !slices.Equal(answers, want) {
+	if want := []string{
+		"1: " + url + " by github:ante",
+		"1: please implement it for staff only by github:dana",
+		"1: implement the second one by github:dana",
+	}; !slices.Equal(answers, want) {
 		t.Errorf("answers: %q, want %q", answers, want)
 	}
 	if r := f.repliesTo("1"); !strings.HasPrefix(r[0], "Thanks, @ante: run `r7` continues.") {
 		t.Errorf("reply on #1: %q", r)
 	}
 	if r := f.repliesTo("2"); len(r) > 0 {
-		t.Errorf("a mention with nothing asked gets no reply: %q", r)
+		t.Errorf("comments with nothing asked get no reply: %q", r)
+	}
+	if got, want := d.requests(), []string{"3 by github:ante"}; !slices.Equal(got, want) {
+		t.Errorf("runs: %q, want %q", got, want)
 	}
 }

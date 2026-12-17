@@ -2,12 +2,14 @@
 // asks for one in a comment on a GitHub issue: the comment @mentions the
 // factory's GitHub user and contains the word "implement", e.g.
 // "@hinziel implement". With the word "teardown" instead, it destroys the
-// issue's environment. With neither, on an issue whose run waits for an
-// answer (needs_input), the comment is the answer, without the mention:
-// to a component's question, such as a login, or a go-ahead after
-// answering the agent's question in the same comment. The user is whoever the token belongs to, unless
+// issue's environment. The user is whoever the token belongs to, unless
 // Options.Mention names another, so each installation answers to its own
 // name without configuration.
+//
+// On an issue whose run waits for an answer (needs_input), the next comment
+// is the answer, whoever it's from and with or without the mention: to a
+// component's question, such as a login, or to the agent's, which reads it
+// on the issue. Only a mention with "teardown" still means that.
 //
 // It polls the repository's issue comments, so it needs no public URL and no
 // webhook: it runs anywhere the daemon does, a laptop included. Only
@@ -213,21 +215,26 @@ func (t *Trigger) poll(ctx context.Context, d trigger.Dispatcher, mention *regex
 		}
 		since, lastID = c.CreatedAt, c.ID
 		issue := c.issue()
-		if issue == "" || strings.HasSuffix(strings.TrimSpace(c.Body), ghtracker.Signature) || !mention.MatchString(c.Body) {
+		if issue == "" || strings.HasSuffix(strings.TrimSpace(c.Body), ghtracker.Signature) {
 			continue
 		}
-		implement, teardown := t.implement.MatchString(c.Body), t.teardown.MatchString(c.Body)
+		mentioned := mention.MatchString(c.Body)
+		implement := mentioned && t.implement.MatchString(c.Body)
+		teardown := mentioned && t.teardown.MatchString(c.Body)
 		var err error
 		switch {
 		case implement && teardown:
 			err = t.reply(ctx, issue, fmt.Sprintf("@%s, should I %s or %s? Ask for one at a time.",
 				c.User.Login, t.opts.ImplementWord, t.opts.TeardownWord))
-		case implement:
-			err = t.start(ctx, d, issue, c.User.Login)
 		case teardown:
 			err = t.tearDown(ctx, d, issue, c.User.Login)
 		default:
-			err = t.answer(ctx, d, issue, c.User.Login, strings.TrimSpace(mention.ReplaceAllString(c.Body, "$1$2")))
+			// An answer may well contain the word "implement".
+			var answered bool
+			answered, err = t.answer(ctx, d, issue, c.User.Login, strings.TrimSpace(mention.ReplaceAllString(c.Body, "$1$2")))
+			if err == nil && !answered && implement {
+				err = t.start(ctx, d, issue, c.User.Login)
+			}
 		}
 		if err != nil {
 			return since, lastID, err
@@ -246,18 +253,18 @@ func (t *Trigger) start(ctx context.Context, d trigger.Dispatcher, issue, by str
 	return t.reply(ctx, issue, reply)
 }
 
-// answer passes the comment on to the issue's run as its answer. A mention
-// on an issue with no run waiting for one is only talk, and gets no reply.
-func (t *Trigger) answer(ctx context.Context, d trigger.Dispatcher, issue, by, text string) error {
+// answer passes the comment on to the issue's run as its answer, and reports
+// whether a run was waiting for one. When none is, the comment gets no reply.
+func (t *Trigger) answer(ctx context.Context, d trigger.Dispatcher, issue, by, text string) (bool, error) {
 	id, err := d.Answer(ctx, tracker.TicketRef{ID: issue}, text, "github:"+by)
 	if errors.Is(err, trigger.ErrNoQuestion) {
-		return nil
+		return false, nil
 	}
 	reply := fmt.Sprintf("Thanks, @%s: run `%s` continues.", by, id)
 	if err != nil {
 		reply = fmt.Sprintf("@%s, I couldn't take that answer: %v", by, err)
 	}
-	return t.reply(ctx, issue, reply)
+	return true, t.reply(ctx, issue, reply)
 }
 
 // tearDown destroys the issue's environment, and replies only if that fails.
