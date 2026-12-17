@@ -33,6 +33,7 @@
 //   - BasicAuth, optional: "user:password" in base64, as in an Authorization
 //     header (`printf %s 'user:password' | base64`). In an env file for
 //     `docker run --env-file`, write it without quotes: Docker keeps them.
+//   - OpenAuth, optional: the same, for a login that only opens environments.
 //   - The tickets come from Options.Tickets, usually the factory's tracker
 //     (it must implement tracker.Lister, as tracker/github does).
 package board
@@ -68,6 +69,10 @@ type Options struct {
 	Refresh time.Duration
 	// BasicAuth is "user:password" in base64; "" = no login.
 	BasicAuth string
+	// OpenAuth is one more login, like BasicAuth, that only LogInURL's links
+	// accept: for someone who tries changes but shouldn't see the board or
+	// start runs. It needs BasicAuth. "" = none.
+	OpenAuth string
 	// Open logs people in to a run's environment; nil = no Log in button.
 	Open env.Opener
 }
@@ -96,11 +101,17 @@ func (b *Board) Start(_ context.Context, d trigger.Dispatcher, mux *http.ServeMu
 	if b.opts.Tickets == nil {
 		return errors.New("board: Options.Tickets is required")
 	}
-	if b.opts.BasicAuth != "" {
-		raw, err := base64.StdEncoding.DecodeString(b.opts.BasicAuth)
-		if err != nil || !strings.Contains(string(raw), ":") {
-			return errors.New(`board: BasicAuth must be "user:password" in base64 (printf %s 'user:password' | base64), without quotes around it`)
+	for _, a := range []struct{ name, value string }{{"BasicAuth", b.opts.BasicAuth}, {"OpenAuth", b.opts.OpenAuth}} {
+		if a.value == "" {
+			continue
 		}
+		raw, err := base64.StdEncoding.DecodeString(a.value)
+		if err != nil || !strings.Contains(string(raw), ":") {
+			return fmt.Errorf(`board: %s must be "user:password" in base64 (printf %%s 'user:password' | base64), without quotes around it`, a.name)
+		}
+	}
+	if b.opts.OpenAuth != "" && b.opts.BasicAuth == "" {
+		return errors.New("board: OpenAuth is set but BasicAuth isn't, so the board itself would need no login")
 	}
 	b.d = d
 	mux.Handle("GET /{$}", b.login(http.HandlerFunc(b.page)))
@@ -108,18 +119,27 @@ func (b *Board) Start(_ context.Context, d trigger.Dispatcher, mux *http.ServeMu
 	mux.Handle("POST /implement", b.login(csrf.Handler(http.HandlerFunc(b.implement))))
 	mux.Handle("POST /resume", b.login(csrf.Handler(http.HandlerFunc(b.resume))))
 	mux.Handle("POST /open", b.login(csrf.Handler(http.HandlerFunc(b.open))))
-	mux.Handle("GET /open", b.login(http.HandlerFunc(b.openEnv)))
+	mux.Handle("GET /open", b.login(http.HandlerFunc(b.openEnv), b.opts.OpenAuth))
 	return nil
 }
 
-// login asks for Options.BasicAuth's user name and password, if it's set.
-func (b *Board) login(next http.Handler) http.Handler {
+// login asks for Options.BasicAuth's user name and password, if it's set, and
+// takes those in also as well.
+func (b *Board) login(next http.Handler, also ...string) http.Handler {
 	if b.opts.BasicAuth == "" {
 		return next
 	}
-	want := []byte("Basic " + b.opts.BasicAuth)
+	allowed := func(got string) bool {
+		ok := 0
+		for _, a := range append([]string{b.opts.BasicAuth}, also...) {
+			if a != "" {
+				ok |= subtle.ConstantTimeCompare([]byte(got), []byte("Basic "+a))
+			}
+		}
+		return ok == 1
+	}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if subtle.ConstantTimeCompare([]byte(r.Header.Get("Authorization")), want) != 1 {
+		if !allowed(r.Header.Get("Authorization")) {
 			w.Header().Set("WWW-Authenticate", `Basic realm="`+b.opts.Title+`", charset="UTF-8"`)
 			http.Error(w, "Log in to see the board.", http.StatusUnauthorized)
 			return
@@ -264,7 +284,9 @@ func (b *Board) open(w http.ResponseWriter, r *http.Request) {
 		b.back(w, r, "error", tk.Key+" has no environment to log in to")
 		return
 	}
-	b.redirectLoggedIn(w, r, tk, latest.Environment)
+	if err := b.redirectLoggedIn(w, r, latest.Environment); err != nil {
+		b.back(w, r, "error", fmt.Sprintf("%s: logging in to %s: %v", tk.Key, latest.Environment.Name, err))
+	}
 }
 
 // LogInURL makes, for an environment, the lasting link that logs a browser
@@ -281,7 +303,8 @@ func LogInURL(boardURL string) func(e *env.Environment) string {
 }
 
 // openEnv is open for a link: it finds the open ticket whose latest run has
-// the environment named in the query.
+// the environment named in the query. Errors are its own page: whoever has only
+// the link (Options.OpenAuth) can't open the board.
 func (b *Board) openEnv(w http.ResponseWriter, r *http.Request) {
 	if b.opts.Open == nil {
 		http.NotFound(w, r)
@@ -296,7 +319,7 @@ func (b *Board) openEnv(w http.ResponseWriter, r *http.Request) {
 	name := r.URL.Query().Get("env")
 	tickets, err := b.opts.Tickets.List(r.Context())
 	if err != nil {
-		b.back(w, r, "error", err.Error())
+		http.Error(w, err.Error(), http.StatusBadGateway)
 		return
 	}
 	for _, tk := range tickets {
@@ -304,24 +327,27 @@ func (b *Board) openEnv(w http.ResponseWriter, r *http.Request) {
 		if err != nil || !live(latest) || latest.Environment.Name != name {
 			continue
 		}
-		b.redirectLoggedIn(w, r, tk, latest.Environment)
+		if err := b.redirectLoggedIn(w, r, latest.Environment); err != nil {
+			http.Error(w, fmt.Sprintf("Logging in to %s didn't work: %v", name, err), http.StatusBadGateway)
+		}
 		return
 	}
-	b.back(w, r, "error", fmt.Sprintf("%s isn't the environment of an open ticket any more", name))
+	http.Error(w, name+" isn't there any more: its ticket is closed, or it was removed.", http.StatusNotFound)
 }
 
-// redirectLoggedIn sends the browser to a link that logs it in to e.
-func (b *Board) redirectLoggedIn(w http.ResponseWriter, r *http.Request, tk tracker.Ticket, e *env.Environment) {
+// redirectLoggedIn sends the browser to a link that logs it in to e. After an
+// error, nothing has been written.
+func (b *Board) redirectLoggedIn(w http.ResponseWriter, r *http.Request, e *env.Environment) error {
 	u, err := b.opts.Open.OpenURL(r.Context(), e)
 	if err != nil {
-		b.back(w, r, "error", fmt.Sprintf("%s: logging in to %s: %v", tk.Key, e.Name, err))
-		return
+		return err
 	}
 	// The link carries a session: keep it out of caches and other sites' logs.
 	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("Referrer-Policy", "no-referrer")
 	w.Header().Set("Location", u)
 	w.WriteHeader(http.StatusSeeOther)
+	return nil
 }
 
 // live reports whether the run has an environment that hasn't been torn down.

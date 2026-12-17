@@ -389,6 +389,45 @@ func TestBasicAuthMustBeEncoded(t *testing.T) {
 	}
 }
 
+// OpenAuth's login opens environments and nothing else.
+func TestOpenAuth(t *testing.T) {
+	enc := func(s string) string { return base64.StdEncoding.EncodeToString([]byte(s)) }
+	d := &fakeDispatcher{latest: map[string]*run.Snapshot{"1": {ID: "r1", Status: run.StatusSucceeded, Environment: &env.Environment{Name: "hz-1"}}}}
+	opts := Options{Tickets: &fakeTickets{tickets: []tracker.Ticket{ticket("1", "Add CSV export")}}, Open: fakeOpener{}, BasicAuth: enc("dev:a"), OpenAuth: enc("tester:b")}
+	mux := http.NewServeMux()
+	if err := New(opts).Start(context.Background(), d, mux); err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct {
+		method, path, user, pass string
+		want                     int
+	}{
+		{"GET", "/open?env=hz-1", "tester", "b", http.StatusSeeOther},
+		{"GET", "/open?env=hz-1", "dev", "a", http.StatusSeeOther},
+		{"GET", "/open?env=hz-1", "tester", "a", http.StatusUnauthorized},
+		{"GET", "/", "tester", "b", http.StatusUnauthorized},
+		{"POST", "/implement", "tester", "b", http.StatusUnauthorized},
+		{"POST", "/resume", "tester", "b", http.StatusUnauthorized},
+		{"POST", "/open", "tester", "b", http.StatusUnauthorized},
+	} {
+		req := httptest.NewRequest(c.method, c.path, nil)
+		req.SetBasicAuth(c.user, c.pass)
+		w := httptest.NewRecorder()
+		mux.ServeHTTP(w, req)
+		if w.Code != c.want {
+			t.Errorf("%s %s as %s: %d, want %d", c.method, c.path, c.user, w.Code, c.want)
+		}
+	}
+	if len(d.reqs) != 0 {
+		t.Errorf("submitted %+v", d.reqs)
+	}
+
+	opts.BasicAuth = ""
+	if err := New(opts).Start(context.Background(), d, http.NewServeMux()); err == nil {
+		t.Error("OpenAuth alone leaves the board open")
+	}
+}
+
 func TestStartNeedsTickets(t *testing.T) {
 	if err := New(Options{}).Start(context.Background(), &fakeDispatcher{}, http.NewServeMux()); err == nil {
 		t.Error("Start without Tickets must fail")
@@ -450,8 +489,8 @@ func TestOpenLink(t *testing.T) {
 		{"hz-2", "navigate", false, http.StatusUnauthorized, ""},
 		{"hz-2", "no-cors", true, http.StatusForbidden, ""}, // an <img> on another site
 		{"hz-2", "cors", true, http.StatusForbidden, ""},    // another site's fetch
-		{"hz-3", "navigate", true, http.StatusSeeOther, "./?error=hz-3+isn%27t+the+environment+of+an+open+ticket+any+more"},
-		{"hz-9", "navigate", true, http.StatusSeeOther, "./?error=hz-9+isn%27t+the+environment+of+an+open+ticket+any+more"},
+		{"hz-3", "navigate", true, http.StatusNotFound, ""},
+		{"hz-9", "navigate", true, http.StatusNotFound, ""},
 	} {
 		resp := open(c.env, c.mode, c.login)
 		if resp.StatusCode != c.status || resp.Header.Get("Location") != c.location {

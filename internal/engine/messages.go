@@ -181,9 +181,22 @@ func publishMessage(r *run.Run) core.Message {
 
 // resultMessage is publishMessage for the ticket: it starts with the agent's
 // summary, which the change requests have in their descriptions. Whoever
-// asked for the change may never open those.
-func resultMessage(r *run.Run) core.Message {
-	msg := publishMessage(r)
+// asked for the change may never open those. Of the environment's addresses
+// it gives the project's own Endpoints, which are made for people; the
+// provisioner's (an org's bare address, say) only if there are no others.
+func resultMessage(p *Project, r *run.Run) core.Message {
+	shown := *r
+	if r.Environment != nil && len(p.Endpoints) > 0 {
+		e := *r.Environment
+		e.Endpoints = map[string]string{}
+		for _, ep := range p.Endpoints {
+			if u, ok := r.Environment.Endpoints[ep.Name]; ok {
+				e.Endpoints[ep.Name] = u
+			}
+		}
+		shown.Environment = &e
+	}
+	msg := publishMessage(&shown)
 	if r.Outcome != nil && strings.TrimSpace(r.Outcome.Summary) != "" {
 		msg.Body = strings.TrimSpace(r.Outcome.Summary) + "\n\n" + msg.Body
 	}
