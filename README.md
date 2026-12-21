@@ -57,7 +57,12 @@ who runs the AI and whose credentials it has.
 - **The factory** is the hosted agent without the conversation: a ticket in,
   a change out, which suits a team that only wants the result.
 
-All three share the library below.
+All three share the library below. How they might become a product (who
+each is for, where a hosted agent would live, a Salesforce package, and
+what's already on the market) is in [docs/product.md](docs/product.md). In
+short, the edge for Salesforce is the loop around a fresh copy of the
+client's org for every change, with a sandbox per change preferred and a
+rebuilt scratch org as the fallback.
 
 ### The library
 
