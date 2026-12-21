@@ -5,7 +5,12 @@
 Hinziel is a toolkit for building **software factories**: programs made for one
 team's tickets, repositories and deployment. Hand a factory a ticket and it
 comes back as merge requests, deployed where you can try it: an environment
-of its own, or wherever the team tries changes today. Hinziel comes in two parts:
+of its own, or wherever the team tries changes today. Underneath, a factory
+is a set of **components** (trackers, forges, agents, environments,
+deployers, triggers, notifiers), and there are three ways to drive them
+([below](#three-ways-to-drive-it)): as a pipeline, as an agent people talk
+to on their tickets, or as tools for an AI someone already works with.
+Hinziel comes in two parts:
 
 1. **A Go library for building software factories**: the pipeline, run
    state, interfaces and ready-made components a factory is made of.
@@ -20,6 +25,39 @@ hand.
 > Note: the name is both a play on *hinzielen* (German: to aim at, to work toward), and
 inspired by the Heinzelmännchen of Cologne, house spirits who did the
 townsfolk's work while they slept.
+
+### Three ways to drive it
+
+The same components serve three ways of working. They differ in who is in
+charge, where people talk to it, and who holds the logins.
+
+| | Who's in charge | Where people talk to it | Logins | Status |
+|---|---|---|---|---|
+| **1. Factory** | Hinziel's engine; the coding agent is one step of the pipeline | A ticket goes in; merge requests and a preview come out | The factory's, on its host | Built |
+| **2. Hosted agent** | Hinziel runs the agent and follows the ticket's conversation; the agent decides what it needs, including whether to make an environment | Comments on the ticket, as with a colleague ([Iteration](#iteration)) | The factory's, on its host | Built for GitHub issues (M4) |
+| **3. Toolkit for your own AI** | The user's own Claude (or another MCP client), which calls Hinziel's tools | The user's own chat | The user's, on their machine | Planned ([MCP server and Claude plugin](#mcp-server-and-claude-plugin-planned), M9) |
+
+**One set of tools.** Modes 2 and 3 give an AI the same operations. Inside a
+run, the agent's commands (`$HINZIEL_BIN environment`, `deploy`,
+`retrieve`) make the ticket's environment, deploy to it and bring changes
+made there back into git. Those are the tools the MCP server is to offer
+(`env_up`, `retrieve`, …), backed by the same components. What changes is
+who runs the AI and whose credentials it has.
+
+**Which to use.**
+- **The hosted agent** suits people who shouldn't hold the logins or have no
+  development setup: a client's admin who asks for changes in their tracker
+  and tries them in the preview. The factory's host keeps the credentials,
+  and the agent runs where the factory can limit what it reaches.
+- **The toolkit** suits the developers and consultants Hinziel is aimed at
+  first ([Who it's for](#who-its-for)). They already work with Claude and
+  hold their own logins, and want Hinziel's environments, deploys and
+  traps-already-solved under their own control, not a second agent. For
+  them it's likely to be the usual way in.
+- **The factory** is the hosted agent without the conversation: a ticket in,
+  a change out, which suits a team that only wants the result.
+
+All three share the library below.
 
 ### The library
 
@@ -566,7 +604,8 @@ state, so `deploy_base` doesn't deploy the same commit again.
    issues.
 
 **Lazy environments** (`Factory.LazyEnvironment`) make this a conversation
-rather than a pipeline: a run provisions nothing until the agent needs an
+rather than a pipeline, and turn the environment into a tool the agent uses
+rather than a step it is given ([Three ways to drive it](#three-ways-to-drive-it), mode 2): a run provisions nothing until the agent needs an
 environment. It asks with `$HINZIEL_BIN environment` (provision, deploy
 what's pushed, print the addresses), or its first `$HINZIEL_BIN deploy`
 provisions one; a run that ends with changes and no environment gets one at
@@ -1378,6 +1417,14 @@ the user before calling them.
 build-a-factory skill, what to do on a new project, the known traps of the
 platform (for Salesforce, the sfplay trial's `FRICTION.md`), and when to ask
 before acting.
+
+**The same tools as the hosted agent.** The hosted agent
+([mode 2](#three-ways-to-drive-it)) already calls these operations from
+inside a run: `$HINZIEL_BIN environment` is `env_up` for the run's ticket,
+and `retrieve` is `retrieve`. The MCP server should serve the same
+implementations, so that what's learned in one mode (an environment made
+only when needed, a retrieve that restores what the deploy left out) holds
+in the other.
 
 **What else exists.** Salesforce's DX MCP server already gives an agent tools
 to create scratch orgs, deploy and retrieve (its scratch org tools were
