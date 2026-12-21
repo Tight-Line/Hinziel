@@ -1,28 +1,29 @@
-// Package githubcomments is a trigger.Trigger that starts a run when someone
-// asks for one in a comment on a GitHub issue: the comment @mentions the
-// factory's GitHub user and contains the word "implement", e.g.
-// "@hinziel implement". With the word "teardown" instead, it destroys the
-// issue's environment. The user is whoever the token belongs to, unless
-// Options.Mention names another, so each installation answers to its own
-// name without configuration.
+// Package githubcomments is a trigger.Trigger that lets people talk to the
+// factory on a GitHub repository's issues, as they would to a colleague.
+//
+// A comment that @mentions the factory's GitHub user starts a run on its
+// issue, e.g. "@hinziel, why does the export skip archived orders?". From
+// then on the trigger follows the issue's conversation: once a run has
+// finished, every later comment, whoever it's from and with or without the
+// mention, starts an iteration (README, "Iteration"), in which the agent
+// decides whether it asks for a change, an answer, a question back or
+// nothing. A comment that comes in while a run works starts one when that
+// run succeeds. Following stops when the issue is closed; a mention starts
+// it again. The comments that start or continue work get an "eyes"
+// reaction, not a reply, so a conversation among people isn't interrupted.
+// A mention with the word "teardown" destroys the issue's environment
+// instead. The user is whoever the token belongs to, unless Options.Mention
+// names another, so each installation answers to its own name without
+// configuration.
 //
 // On an issue whose run waits for an answer (needs_input), the next comment
 // is the answer, whoever it's from and with or without the mention: to a
 // component's question, such as a login, or to the agent's, which reads it
 // on the issue. Only a mention with "teardown" still means that.
 //
-// Once a run has finished on an issue, the trigger follows its conversation:
-// every later comment, whoever it's from and with or without the mention,
-// starts an iteration (README, "Iteration"), in which the agent decides
-// whether the comments ask it for a change, an answer or nothing. The
-// comment gets an "eyes" reaction rather than a reply, so a conversation
-// among people isn't interrupted. A comment that comes in while a run is
-// working starts one when that run succeeds; one that comes in while it
-// waits for approval or has failed does not. Following stops when the
-// issue's environment is torn down (when the issue is closed, say), until
-// someone asks again with the mention and "implement". Only the
-// repository's collaborators can comment on a private repository; on a
-// public one, anyone can, so don't use it there.
+// A comment becomes part of the agent's prompt. Only the repository's
+// collaborators can comment on a private repository; on a public one,
+// anyone can, so don't use it there.
 //
 // It polls the repository's issue comments, so it needs no public URL and no
 // webhook: it runs anywhere the daemon does, a laptop included. Only
@@ -31,10 +32,10 @@
 // ignored, as are comments ending in tracker/github's Signature, which
 // Hinziel posts itself: those may come from the same token as a person's.
 //
-// It replies on the issue with the run it started, or why it couldn't start
-// one (the issue already has an unfinished run, for example). A teardown
-// replies only when it fails: success is announced by the factory's
-// notifiers (environment.destroyed), as is a teardown for other reasons.
+// It replies on the issue only when it can't do what a comment asks (the
+// issue's last run failed, say). A teardown's success is announced by the
+// factory's notifiers (environment.destroyed), as is a teardown for other
+// reasons.
 //
 // # Credentials
 //
@@ -68,9 +69,6 @@ type Options struct {
 	// Mention is the GitHub user comments must @mention, without the "@";
 	// "" = the token's user.
 	Mention string
-	// ImplementWord is what a comment must contain, besides the mention, to
-	// start a run; matched as a whole word, in any case. "" = "implement".
-	ImplementWord string
 	// TeardownWord asks for the issue's environment to be destroyed
 	// instead; "" = "teardown".
 	TeardownWord string
@@ -83,10 +81,9 @@ type Options struct {
 
 // Trigger starts runs from comments on one repository's issues.
 type Trigger struct {
-	opts      Options
-	api       *apiclient.Client
-	implement *regexp.Regexp
-	teardown  *regexp.Regexp
+	opts     Options
+	api      *apiclient.Client
+	teardown *regexp.Regexp
 	// pending are issues commented on while a run worked: an iteration
 	// starts once it succeeds. Kept in memory only, by the poller.
 	pending map[string]string // issue -> who commented
@@ -102,9 +99,6 @@ const pageSize = 100
 
 // New returns a comment trigger.
 func New(opts Options) *Trigger {
-	if opts.ImplementWord == "" {
-		opts.ImplementWord = "implement"
-	}
 	if opts.TeardownWord == "" {
 		opts.TeardownWord = "teardown"
 	}
@@ -116,10 +110,9 @@ func New(opts Options) *Trigger {
 		base = "https://api.github.com"
 	}
 	return &Trigger{
-		opts:      opts,
-		implement: wordRE(opts.ImplementWord),
-		teardown:  wordRE(opts.TeardownWord),
-		pending:   map[string]string{},
+		opts:     opts,
+		teardown: wordRE(opts.TeardownWord),
+		pending:  map[string]string{},
 		api: &apiclient.Client{Name: "github", BaseURL: base, Auth: func(r *http.Request) {
 			r.Header.Set("Authorization", "Bearer "+opts.Token)
 			r.Header.Set("Accept", "application/vnd.github+json")
@@ -236,25 +229,14 @@ func (t *Trigger) poll(ctx context.Context, d trigger.Dispatcher, mention *regex
 			continue
 		}
 		mentioned := mention.MatchString(c.Body)
-		implement := mentioned && t.implement.MatchString(c.Body)
-		teardown := mentioned && t.teardown.MatchString(c.Body)
 		var err error
-		switch {
-		case implement && teardown:
-			err = t.reply(ctx, issue, fmt.Sprintf("@%s, should I %s or %s? Ask for one at a time.",
-				c.User.Login, t.opts.ImplementWord, t.opts.TeardownWord))
-		case teardown:
+		if mentioned && t.teardown.MatchString(c.Body) {
 			err = t.tearDown(ctx, d, issue, c.User.Login)
-		default:
-			// An answer may well contain the word "implement".
+		} else {
 			var answered bool
 			answered, err = t.answer(ctx, d, issue, c.User.Login, strings.TrimSpace(mention.ReplaceAllString(c.Body, "$1$2")))
 			if err == nil && !answered {
-				if implement {
-					err = t.start(ctx, d, issue, c.User.Login)
-				} else {
-					err = t.follow(ctx, d, issue, c)
-				}
+				err = t.converse(ctx, d, issue, c, mentioned)
 			}
 		}
 		if err != nil {
@@ -264,24 +246,49 @@ func (t *Trigger) poll(ctx context.Context, d trigger.Dispatcher, mention *regex
 	return since, lastID, t.startPending(ctx, d)
 }
 
-// follow starts an iteration for a comment on an issue whose last run
-// succeeded, or one later if a run is working on it now.
-func (t *Trigger) follow(ctx context.Context, d trigger.Dispatcher, issue string, c comment) error {
+// converse handles a comment that answers no question: a mention starts
+// work on the issue, and on an issue being followed any comment continues
+// it, now or when the run working on it ends.
+func (t *Trigger) converse(ctx context.Context, d trigger.Dispatcher, issue string, c comment, mentioned bool) error {
 	latest, err := d.Latest(ctx, tracker.TicketRef{ID: issue})
-	if err != nil || latest == nil || !latest.EnvironmentDestroyed.IsZero() {
+	if err != nil {
 		return err
 	}
-	switch latest.Status {
-	case run.StatusSucceeded:
+	switch {
+	case latest == nil || latest.Status == run.StatusCancelled:
+		if !mentioned {
+			return nil
+		}
+		return t.start(ctx, d, issue, c)
+	case latest.Status == run.StatusSucceeded:
+		if !mentioned {
+			if open, err := t.open(ctx, issue); err != nil || !open {
+				return err
+			}
+		}
 		if err := t.iterate(ctx, d, issue, c.User.Login); err != nil {
 			return err
 		}
-	case run.StatusQueued, run.StatusRunning, run.StatusWaiting:
+	case latest.Status == run.StatusQueued || latest.Status == run.StatusRunning || latest.Status == run.StatusWaiting:
 		t.pending[issue] = c.User.Login
-	default:
-		return nil
+	default: // failed or awaiting approval: someone has to look first
+		if !mentioned {
+			return nil
+		}
+		return t.start(ctx, d, issue, c) // which says why it can't
 	}
 	return t.react(ctx, c.ID, "eyes")
+}
+
+// open reports whether the issue is open: a closed one isn't followed.
+func (t *Trigger) open(ctx context.Context, issue string) (bool, error) {
+	var is struct {
+		State string `json:"state"`
+	}
+	if err := t.api.Do(ctx, http.MethodGet, t.repoPath()+"/issues/"+issue, nil, nil, &is); err != nil {
+		return false, err
+	}
+	return is.State == "open", nil
 }
 
 // startPending starts the iterations that waited for a run to end.
@@ -323,14 +330,13 @@ func (t *Trigger) react(ctx context.Context, id int64, content string) error {
 		nil, map[string]string{"content": content}, nil)
 }
 
-// start submits a run for the issue and replies on it.
-func (t *Trigger) start(ctx context.Context, d trigger.Dispatcher, issue, by string) error {
-	_, err := d.Submit(ctx, run.Request{Ticket: tracker.TicketRef{ID: issue}, RequestedBy: "github:" + by})
-	reply := fmt.Sprintf("On it, @%s.", by)
+// start submits a first run for the issue, and replies only if it can't.
+func (t *Trigger) start(ctx context.Context, d trigger.Dispatcher, issue string, c comment) error {
+	_, err := d.Submit(ctx, run.Request{Ticket: tracker.TicketRef{ID: issue}, RequestedBy: "github:" + c.User.Login})
 	if err != nil {
-		reply = fmt.Sprintf("@%s, I couldn't start a run: %v", by, err)
+		return t.reply(ctx, issue, fmt.Sprintf("@%s, I couldn't start: %v", c.User.Login, err))
 	}
-	return t.reply(ctx, issue, reply)
+	return t.react(ctx, c.ID, "eyes")
 }
 
 // answer passes the comment on to the issue's run as its answer, and reports

@@ -548,13 +548,15 @@ state, so `deploy_base` doesn't deploy the same commit again.
    answer) with the preview links, rather than the summary. The MR's
    description gets the new summary, which describes the whole change, and
    the MR a comment with the reply.
-5. **Starting one.** `trigger/githubcomments` follows the conversation of
-   every issue the factory has finished a run on: any later comment, with
-   or without a mention, starts an iteration (`run.Request.Iteration`) and
-   gets an "eyes" reaction, not a reply. A comment that arrives while a run
-   works starts one when it succeeds (kept in memory: lost if the daemon
-   restarts meanwhile). Following stops when the ticket's environment is
-   torn down. An iteration request that finds no new comments, because an
+5. **Starting one.** On GitHub, a comment that mentions the factory's user
+   starts its first run on an issue, "implement" or not. From then on
+   `trigger/githubcomments` follows the issue's conversation: any later
+   comment, with or without a mention, starts an iteration
+   (`run.Request.Iteration`). Comments that start work get an "eyes"
+   reaction, not a reply, so it talks only when it has something to say.
+   A comment that arrives while a run works starts one when it succeeds
+   (kept in memory: lost if the daemon restarts meanwhile). Following stops
+   when the issue is closed; a mention starts it again. An iteration request that finds no new comments, because an
    earlier one already read them, ends without doing anything. From the
    CLI, `run <ticket>` on a ticket with new comments since its last
    successful run is an iteration too.
@@ -562,6 +564,18 @@ state, so `deploy_base` doesn't deploy the same commit again.
    only people who may start runs should be able to comment: on GitHub, a
    private repository's collaborators. Don't follow a public repository's
    issues.
+
+**Lazy environments** (`Factory.LazyEnvironment`) make this a conversation
+rather than a pipeline: a run provisions nothing until the agent needs an
+environment. It asks with `$HINZIEL_BIN environment` (provision, deploy
+what's pushed, print the addresses), or its first `$HINZIEL_BIN deploy`
+provisions one; a run that ends with changes and no environment gets one at
+the `deploy` step, so there is always something to try. The provision and
+`deploy_base` steps are skipped at their place in the pipeline and run, and
+are announced, when the environment is made. A ticket whose environment is
+still there from an earlier run uses it from the start. So a question is
+answered in the time the agent takes to read the code, and only work that
+needs an environment pays for one.
 
 This is also the answer to open question 4: a new run continues the
 existing branch. Starting fresh stays possible by closing the MR and

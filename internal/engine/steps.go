@@ -45,6 +45,10 @@ func (x *execution) runStep(ctx context.Context, name string) error {
 	case StepOpenChangeRequest:
 		return x.openChangeRequests(ctx)
 	case StepDeploy:
+		// A lazy environment the agent never asked for: the change gets one.
+		if err := x.ensureEnvironment(ctx, false); err != nil {
+			return err
+		}
 		_, err := x.deployAll(ctx, true)
 		return err
 	case StepPublish:

@@ -47,6 +47,7 @@ func (x *execution) serveSocket(ctx context.Context) (*socketServer, error) {
 	mux := http.NewServeMux()
 	mux.HandleFunc("POST /deploy", x.handle(x.agentDeploy))
 	mux.HandleFunc("POST /retrieve", x.handle(x.agentRetrieve))
+	mux.HandleFunc("POST /environment", x.handle(x.agentEnvironment))
 	s := &socketServer{path: path, srv: &http.Server{
 		Handler:     mux,
 		BaseContext: func(net.Listener) context.Context { return ctx },
@@ -79,13 +80,44 @@ func (x *execution) handle(f func(ctx context.Context) ([]string, error)) http.H
 	}
 }
 
+// agentEnvironment gives the agent its environment, provisioning it and
+// deploying what's pushed when there's none yet (Settings.LazyEnvironment),
+// and lists its addresses.
+func (x *execution) agentEnvironment(ctx context.Context) ([]string, error) {
+	if x.p.Provisioner == nil {
+		return nil, errors.New("this project has no environments")
+	}
+	made := x.r.Environment == nil
+	if err := x.ensureEnvironment(ctx, true); err != nil {
+		return nil, err
+	}
+	e := x.r.Environment
+	line := fmt.Sprintf("environment %q", e.Name)
+	if made {
+		line += " created, with what is pushed deployed"
+	}
+	lines := []string{line}
+	for _, name := range sortedKeys(e.Endpoints) {
+		lines = append(lines, fmt.Sprintf("- %s: %s", name, e.Endpoints[name]))
+	}
+	return lines, nil
+}
+
 // agentDeploy deploys every repo's pushed HEAD, refusing uncommitted or
 // unpushed work, and changes in the environment that aren't in git yet.
+// With no environment yet, it provisions one first.
 func (x *execution) agentDeploy(ctx context.Context) ([]string, error) {
 	for _, cfg := range x.p.Repos {
 		if err := x.checkCommittedAndPushed(ctx, cfg.Name); err != nil {
 			return nil, err
 		}
+	}
+	if x.r.Environment == nil {
+		// New: nothing was changed in it, and it has no base to retrieve against.
+		if err := x.ensureEnvironment(ctx, false); err != nil {
+			return nil, err
+		}
+		return x.deployWaiting(ctx)
 	}
 	for _, d := range x.retrievers() {
 		ws, err := x.repo(ctx, d.Repo)
@@ -159,6 +191,9 @@ func (x *execution) checkCommittedAndPushed(ctx context.Context, repo string) er
 
 // agentRetrieve pulls changes made in the environment into the working trees.
 func (x *execution) agentRetrieve(ctx context.Context) ([]string, error) {
+	if x.r.Environment == nil {
+		return nil, errors.New("there is no environment yet: nothing to retrieve")
+	}
 	var lines []string
 	for _, d := range x.retrievers() {
 		ws, err := x.repo(ctx, d.Repo)
@@ -176,7 +211,7 @@ func (x *execution) agentRetrieve(ctx context.Context) ([]string, error) {
 	return lines, nil
 }
 
-// Call sends an agent command ("deploy" or "retrieve") to the engine
+// Call sends an agent command ("deploy", "retrieve" or "environment") to the engine
 // listening on socket and returns its output.
 func Call(ctx context.Context, socket, command string) (string, error) {
 	client := &http.Client{Transport: &http.Transport{

@@ -63,6 +63,7 @@ type Settings struct {
 	Gates               []string
 	DisabledSteps       []string
 	DraftChangeRequests bool
+	LazyEnvironment     bool // see hinziel.Factory
 	// AgentEnv is what the agent's process gets on top of baseAgentEnv.
 	AgentEnv map[string]string
 	Teardown Teardown

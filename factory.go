@@ -68,6 +68,13 @@ type Factory struct {
 	Gates               []Step // pause before these steps; empty = fully autonomous
 	DisabledSteps       []Step
 	DraftChangeRequests bool
+	// LazyEnvironment provisions a ticket's environment only when the agent
+	// needs one: when it runs `$HINZIEL_BIN environment`, or deploys for the
+	// first time, or at the deploy step when the run changed something. A
+	// ticket whose environment is still there from an earlier run uses it
+	// from the start. Without it, every run provisions before the agent
+	// starts, even one that only answers a question.
+	LazyEnvironment bool
 	// Timeouts replace the default timeouts of the steps they name: 60
 	// minutes for implement, 20 for deploy_base and deploy, less for the
 	// rest. An agent that builds a dev stack and runs a slow test suite

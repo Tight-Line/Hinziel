@@ -339,7 +339,8 @@ func (c *cli) logs(ctx context.Context, args []string) error {
 	}
 }
 
-// agentCommand is `deploy` or `retrieve`, run by the agent inside a run.
+// agentCommand is `deploy`, `retrieve` or `environment`, run by the agent
+// inside a run.
 func agentCommand(ctx context.Context, out io.Writer, command string) error {
 	socket := os.Getenv("HINZIEL_SOCKET")
 	if socket == "" {

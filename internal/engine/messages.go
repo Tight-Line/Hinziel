@@ -75,9 +75,13 @@ func prompt(p *Project, r *run.Run, task *agent.Task) string {
 		}
 	}
 
+	if task.Environment == nil && p.Settings.LazyEnvironment && p.Provisioner != nil {
+		b.WriteString("\nYou have no environment yet. If you need one, to look at something running or to try a change, run `$HINZIEL_BIN environment`: it creates one with what is pushed deployed, and prints its addresses. That takes a while, so don't create one for what you can answer from the code. Your first `$HINZIEL_BIN deploy` creates it too.\n")
+	}
+
 	b.WriteString("\n## How to work\n\n")
 	fmt.Fprintf(&b, "- Commit your work and push it to `%s` (a plain `git push` creates it on the remote). Push only the repositories you change; the others stay as they are. Never push to any other branch and never open merge requests; Hinziel does that.\n", r.Branch)
-	if task.Environment != nil {
+	if task.Environment != nil || (p.Settings.LazyEnvironment && p.Provisioner != nil) {
 		b.WriteString("- To try your work, push it, then run `$HINZIEL_BIN deploy`. It deploys every repository's pushed HEAD to your environment and prints the result. Then test against the URLs above. Repeat as needed.\n")
 		if slices.ContainsFunc(p.Deployers, isRetriever) {
 			b.WriteString("- Changes you make directly in the environment are not in git. Run `$HINZIEL_BIN retrieve` to pull them into your checkout, then review, commit and push them. `$HINZIEL_BIN deploy` refuses to run while such changes are not committed.\n")

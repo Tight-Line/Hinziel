@@ -652,16 +652,85 @@ func (x *execution) skipReason(name string) string {
 		if noEnv {
 			return "no environment"
 		}
+		if x.deferEnvironment() {
+			return "made when the agent needs it"
+		}
 	case StepDeployBase, StepDeploy:
 		if noEnv || len(x.p.Deployers) == 0 {
 			return "no deployers"
+		}
+		if name == StepDeployBase && x.deferEnvironment() {
+			return "no environment yet"
 		}
 	case StepRetrieve:
 		if noEnv || len(x.retrievers()) == 0 {
 			return "no deployer retrieves changes"
 		}
+		if x.r.Environment == nil {
+			return "no environment"
+		}
 	}
 	return ""
+}
+
+// deferEnvironment reports whether the run waits to provision its
+// environment until the agent needs it (Settings.LazyEnvironment): it has
+// none, and no earlier run of the ticket left one.
+func (x *execution) deferEnvironment() bool {
+	if !x.p.Settings.LazyEnvironment || x.r.Environment != nil || envUp(x.r) {
+		return false
+	}
+	runs, err := x.e.store.List(context.Background(), run.Filter{Factory: x.p.Name, Ticket: &x.r.Request.Ticket})
+	if err != nil {
+		return false // provision, as without the setting
+	}
+	for _, s := range runs {
+		if s.ID != x.r.ID && s.Environment != nil && s.EnvironmentDestroyed.IsZero() {
+			return false
+		}
+	}
+	return true
+}
+
+// ensureEnvironment provisions the run's environment if it has none yet,
+// and with base deploys the current checkouts to it: what deploy_base would
+// have done. The steps are recorded and announced as if the pipeline had
+// run them, then the run goes back to the step it was in.
+func (x *execution) ensureEnvironment(ctx context.Context, base bool) error {
+	if x.r.Environment != nil {
+		return nil
+	}
+	steps := []string{StepProvisionEnvironment}
+	if base && len(x.p.Deployers) > 0 {
+		steps = append(steps, StepDeployBase)
+	}
+	current := x.r.CurrentStep
+	defer func() { x.r.CurrentStep = current }()
+	for _, name := range steps {
+		rec := x.record(name)
+		rec.Status, rec.Error, rec.Started = stepRunning, "", x.e.opts.Now()
+		x.r.CurrentStep = name
+		if err := x.save(ctx); err != nil {
+			return err
+		}
+		x.logf(name, "started")
+		x.emit(ctx, notify.EventRunStepStarted)
+		err := x.attempt(ctx, name)
+		rec.Finished = x.e.opts.Now()
+		if err != nil {
+			rec.Status, rec.Error = stepFailed, err.Error()
+			x.r.CurrentStep = current
+			x.save(ctx)
+			return fmt.Errorf("%s: %w", name, err)
+		}
+		rec.Status = stepDone
+		x.r.CurrentStep = current
+		if err := x.save(ctx); err != nil {
+			return err
+		}
+		x.logf(name, "done")
+	}
+	return nil
 }
 
 // answered reports whether the agent only replied: it changed nothing, which

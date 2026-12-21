@@ -27,8 +27,9 @@ type Task struct {
 	Repos   []Checkout
 	Ticket  *tracker.Ticket
 	// Environment is provisioned and running the base branch before the agent
-	// starts, so it can run, test or click in it while working. Nil only if the
-	// project has no environment.
+	// starts, so it can run, test or click in it while working. Nil if the
+	// project has no environment, or makes it only when the agent asks
+	// (LazyEnvironment): then `$HINZIEL_BIN environment` makes it.
 	Environment *env.Environment
 	Prompt      string    // built by the engine from the ticket and the factory's Instructions
 	Env         []string  // process environment: whatever access the agent needs, plus HINZIEL_BIN and HINZIEL_RUN_ID for `$HINZIEL_BIN deploy`/`retrieve`

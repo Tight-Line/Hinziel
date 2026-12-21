@@ -26,6 +26,7 @@ type fakeGitHub struct {
 	comments []map[string]any // oldest first
 	replies  map[string][]string
 	reacted  []string // "<comment id>:<content>"
+	closed   map[string]bool
 	login    string
 }
 
@@ -85,6 +86,12 @@ func (f *fakeGitHub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		page = max(page, 1)
 		out = out[min((page-1)*per, len(out)):min(page*per, len(out))]
 		json.NewEncoder(w).Encode(out)
+	case r.Method == "GET" && strings.HasPrefix(path, repo+"/issues/") && !strings.Contains(strings.TrimPrefix(path, repo+"/issues/"), "/"):
+		state := "open"
+		if f.closed[strings.TrimPrefix(path, repo+"/issues/")] {
+			state = "closed"
+		}
+		json.NewEncoder(w).Encode(map[string]string{"state": state})
 	case r.Method == "POST" && strings.HasPrefix(path, repo+"/issues/comments/") && strings.HasSuffix(path, "/reactions"):
 		var body struct{ Content string }
 		json.NewDecoder(r.Body).Decode(&body)
@@ -100,6 +107,12 @@ func (f *fakeGitHub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	default:
 		http.NotFound(w, r)
 	}
+}
+
+func (f *fakeGitHub) reactions() []string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return slices.Clone(f.reacted)
 }
 
 func (f *fakeGitHub) repliesTo(issue string) []string {
@@ -186,7 +199,7 @@ func (d *fakeDispatcher) requests() []string {
 }
 
 func newTest(t *testing.T, opts Options) (*Trigger, *fakeGitHub) {
-	f := &fakeGitHub{replies: map[string][]string{}, login: "hinziel"}
+	f := &fakeGitHub{replies: map[string][]string{}, closed: map[string]bool{}, login: "hinziel"}
 	srv := httptest.NewServer(f)
 	t.Cleanup(srv.Close)
 	opts.Repo, opts.Token, opts.Interval, opts.BaseURL = "acme/app", "ghp-test", 5*time.Millisecond, srv.URL
@@ -212,36 +225,37 @@ func eventually(t *testing.T, what string, cond func() bool) {
 	}
 }
 
-func TestCommentsStartRuns(t *testing.T) {
+func TestMentionsStartRuns(t *testing.T) {
 	tr, f := newTest(t, Options{})
-	f.comment("ante", "1", "@hinziel implement") // before Start: ignored
+	f.comment("ante", "1", "@hinziel implement") // 1, before Start: ignored
 	d := &fakeDispatcher{}
 	start(t, tr, d)
 
-	f.edit(0, "@hinziel implement, please") // an edit isn't a new request
-	f.comment("ante", "2", "@hinziel implement")
-	f.comment("ante", "3", "we should implement this later")                       // no mention
-	f.comment("hinziel", "4", "On it, @hinziel implement\n\n"+ghtracker.Signature) // Hinziel's own
-	f.comment("ante", "5", "@Hinziel please IMPLEMENT this, thanks")               // any case
-	f.comment("ante", "6", "@hinziel-bot implement")                               // another user
-	f.comment("ante", "7", "@hinziel implementation notes")                        // not the word
-	f.comment("ante", "9", "@hinziel implement")                                   // a pull request
-	f.comment("hinziel", "8", "@hinziel implement")                                // a person with the factory's token
-	f.comment("luka", "2", "@hinziel implement")                                   // 2 already has a run
+	f.edit(0, "@hinziel implement, please")                                // an edit isn't a new request
+	f.comment("ante", "2", "@hinziel, why does the export skip archived?") // 2
+	f.comment("ante", "3", "we should ask hinziel later")                  // 3: no mention
+	f.comment("hinziel", "4", "Done, @hinziel.\n\n"+ghtracker.Signature)   // 4: Hinziel's own
+	f.comment("ante", "5", "@Hinziel please look at this")                 // 5: any case
+	f.comment("ante", "6", "@hinziel-bot implement")                       // 6: another user
+	f.comment("ante", "9", "@hinziel implement")                           // 7: a pull request
+	f.comment("hinziel", "8", "@hinziel implement")                        // 8: a person with the factory's token
+	f.comment("luka", "2", "@hinziel again")                               // 9: 2 already has a run
 
-	eventually(t, "the second reply on #2", func() bool { return len(f.repliesTo("2")) == 2 })
-	eventually(t, "a reply on #8", func() bool { return len(f.repliesTo("8")) == 1 })
+	eventually(t, "the reply on #2", func() bool { return len(f.repliesTo("2")) == 1 })
+	eventually(t, "three reactions", func() bool { return len(f.reactions()) == 3 })
 
 	if want := []string{"2 by github:ante", "5 by github:ante", "8 by github:hinziel"}; !slices.Equal(d.requests(), want) {
 		t.Errorf("runs requested: %v, want %v", d.requests(), want)
 	}
-	r := f.repliesTo("2")
-	if r[0] != "On it, @ante.\n\n"+ghtracker.Signature || !strings.Contains(r[1], "@luka, I couldn't start a run: ticket already has run") {
+	if want := []string{"2:eyes", "5:eyes", "8:eyes"}; !slices.Equal(f.reactions(), want) {
+		t.Errorf("reactions: %q, want %q", f.reactions(), want)
+	}
+	if r := f.repliesTo("2"); !strings.Contains(r[0], "@luka, I couldn't start: ticket already has run") {
 		t.Errorf("replies on #2: %q", r)
 	}
-	for _, issue := range []string{"1", "3", "4", "6", "7", "9"} {
+	for _, issue := range []string{"1", "3", "4", "5", "6", "8", "9"} {
 		if r := f.repliesTo(issue); len(r) > 0 {
-			t.Errorf("#%s must be left alone, got %q", issue, r)
+			t.Errorf("#%s gets no reply, got %q", issue, r)
 		}
 	}
 }
@@ -251,8 +265,8 @@ func TestMentionOption(t *testing.T) {
 	d := &fakeDispatcher{}
 	start(t, tr, d)
 	f.comment("ante", "1", "@hinziel implement")
-	f.comment("ante", "2", "@sfplay implement")
-	eventually(t, "a reply on #2", func() bool { return len(f.repliesTo("2")) == 1 })
+	f.comment("ante", "2", "@sfplay, have a look")
+	eventually(t, "a reaction", func() bool { return len(f.reactions()) == 1 })
 	if want := []string{"2 by github:ante"}; !slices.Equal(d.requests(), want) {
 		t.Errorf("runs requested: %v, want %v", d.requests(), want)
 	}
@@ -264,11 +278,9 @@ func TestCommentsTearDown(t *testing.T) {
 	start(t, tr, d)
 
 	f.comment("ante", "1", "@hinziel teardown")
-	f.comment("ante", "2", "@hinziel Teardown please")        // no environment
-	f.comment("ante", "3", "@hinziel implement or teardown?") // both words
-	f.comment("ante", "4", "time to teardown")                // no mention
+	f.comment("ante", "2", "@hinziel Teardown please") // no environment
+	f.comment("ante", "4", "time to teardown")         // no mention
 
-	eventually(t, "a reply on #3", func() bool { return len(f.repliesTo("3")) == 1 })
 	eventually(t, "a reply on #2", func() bool { return len(f.repliesTo("2")) == 1 })
 	d.mu.Lock()
 	teardowns := slices.Clone(d.teardowns)
@@ -281,9 +293,6 @@ func TestCommentsTearDown(t *testing.T) {
 	}
 	if r := f.repliesTo("2"); !strings.Contains(r[0], "@ante, I couldn't tear down the environment: no environment for #2") {
 		t.Errorf("reply on #2: %q", r)
-	}
-	if r := f.repliesTo("3"); !strings.Contains(r[0], "should I implement or teardown?") {
-		t.Errorf("reply on #3: %q", r)
 	}
 	if len(d.requests()) != 0 || len(f.repliesTo("4")) != 0 {
 		t.Error("no run starts, and #4 is left alone")
@@ -329,15 +338,15 @@ func TestCommentsAnswer(t *testing.T) {
 
 	url := "http://localhost:1717/OauthRedirect?code=abc%3D&state=42"
 	f.comment("ante", "1", "@hinziel "+url)
-	f.comment("ante", "2", "@hinziel thanks for the help!")          // nothing asked: only talk
+	f.comment("ante", "2", "@hinziel thanks for the help!")          // a mention starts a run
 	f.comment("dana", "1", "please implement it for staff only")     // no mention needed
 	f.comment("dana", "1", "@hinziel implement the second one")      // an answer too: the run waits
 	f.comment("hinziel", "1", "A question?\n\n"+ghtracker.Signature) // never its own
-	f.comment("dana", "2", "we should implement this")               // nothing asked, and no mention: no run
+	f.comment("dana", "2", "we should implement this")               // no mention, no finished run: nothing
 
 	eventually(t, "replies on #1", func() bool { return len(f.repliesTo("1")) == 3 })
 	f.comment("ante", "3", "@hinziel implement") // handled after the others
-	eventually(t, "a reply on #3", func() bool { return len(f.repliesTo("3")) == 1 })
+	eventually(t, "the run on #3", func() bool { return len(d.requests()) == 2 })
 
 	d.mu.Lock()
 	answers := slices.Clone(d.answers)
@@ -355,7 +364,7 @@ func TestCommentsAnswer(t *testing.T) {
 	if r := f.repliesTo("2"); len(r) > 0 {
 		t.Errorf("comments with nothing asked get no reply: %q", r)
 	}
-	if got, want := d.requests(), []string{"3 by github:ante"}; !slices.Equal(got, want) {
+	if got, want := d.requests(), []string{"2 by github:ante", "3 by github:ante"}; !slices.Equal(got, want) {
 		t.Errorf("runs: %q, want %q", got, want)
 	}
 }
@@ -365,16 +374,17 @@ func TestCommentsAfterARunStartIterations(t *testing.T) {
 	d := &fakeDispatcher{latest: map[string]*run.Snapshot{
 		"1": {Status: run.StatusSucceeded},
 		"2": {Status: run.StatusRunning},
-		"4": {Status: run.StatusSucceeded, EnvironmentDestroyed: time.Now()},
+		"4": {Status: run.StatusSucceeded},
 		"5": {Status: run.StatusFailed},
 	}}
+	f.closed["4"] = true
 	start(t, tr, d)
 
 	f.comment("dana", "1", "Can the label say Waiting since?") // 1: an iteration
 	f.comment("hinziel", "1", "Done.\n\n"+ghtracker.Signature) // 2: never its own
 	f.comment("dana", "2", "Also on the list view, please")    // 3: once the run ends
 	f.comment("dana", "3", "No run here yet")                  // 4: Hinziel isn't on it
-	f.comment("dana", "4", "Reopening this")                   // 5: its org is gone
+	f.comment("dana", "4", "Thanks, closing")                  // 5: closed
 	f.comment("dana", "5", "Any news?")                        // 6: failed: someone looks
 	eventually(t, "the iteration on #1", func() bool { return len(d.requests()) == 1 })
 	eventually(t, "both reactions", func() bool {
