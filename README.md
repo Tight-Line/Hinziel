@@ -169,7 +169,7 @@ scope until we choose to revisit it.
 - A zero-code setup. A YAML front end over the ready-made components may come
   later, once the library is rich enough (§10).
 - Reacting to review comments on MRs. Iterating on feedback in the ticket is
-  planned for M4 ([Iteration](#iteration)); comments on the MR may follow.
+  [Iteration](#iteration) (GitHub issues so far); comments on the MR may follow.
 - Multi-tenant/public SaaS deployment.
 - Production rollout in the core. A factory's work ends at reviewed MRs and a
   working preview. Merging, canaries, feature flags and production deploys
@@ -507,48 +507,61 @@ returns an ordinary error when it stops expecting the wait to end.
 
 ### Iteration
 
-*Planned for M4.* A run ends with MRs and a preview, but that's rarely the
-end of a ticket. Someone tries the preview and comments on the ticket:
-"make the button green", "this breaks when the list is empty", "why does
-it sort by date?". The factory picks the comment up and continues the same
-work: the same branch, environment and MRs. It changes what was asked,
-deploys, and replies on the ticket. People iterate with the factory the way
-they would with a colleague, in the tracker they already use.
+*Built for GitHub issues (`tracker/github`, `trigger/githubcomments`,
+`agent/claudecode`); Trello's trigger doesn't start iterations yet.* A run
+ends with MRs and a preview, but that's rarely the end of a ticket.
+Someone tries the preview and comments on the ticket: "make the button
+green", "this breaks when the list is empty", "why does it sort by date?".
+The factory picks the comment up and continues the same work: the same
+branch, environment and MRs. It changes what was asked, deploys, and
+replies on the ticket. People iterate with the factory the way they would
+with a colleague, in the tracker they already use.
 
 **An iteration is a new run for the same ticket** that continues where the
-last one ended. Most of that already holds: `prepare_workspace` starts from
-the run branch when it exists, `deploy_base` deploys the checkouts as they
-are (so the preview keeps the last iteration's state), and provisioning,
-DNS and change requests are idempotent by name. What's new:
+last one ended (`run.Snapshot.Previous`). `prepare_workspace` starts from
+the run branch, provisioning, DNS and change requests are idempotent by
+name, and what the previous run deployed is carried with the environment's
+state, so `deploy_base` doesn't deploy the same commit again.
 
-1. **Feedback.** At `fetch_ticket`, the comments added since the previous
-   run published are the feedback, minus those the factory wrote itself.
-   Trackers mark those (`tracker.Comment.Mine`, from comparing the author
-   with the tracker's own credentials, plus a stable `ID`), so the factory
-   can never answer itself in a loop. A factory can require a mention (e.g.
-   `@hinziel`) for a comment to count, and caps iterations per ticket.
-2. **Who may steer it.** A comment becomes part of the agent's prompt, so
-   only people who may start runs count: members of the board, for Trello
-   (open question 11).
-3. **The prompt** carries the previous run's summary and MRs, and lists the
-   feedback as the changes to make, asking the agent to change only that.
-   `agent.Task` gets `Previous *Outcome` and `Feedback []tracker.Comment`.
-   An agent component may resume its previous session for full context:
-   `Outcome.Session` (opaque to the engine, e.g. Claude Code's session ID)
-   is handed back as `Task.Session`.
-4. **Answers without code.** Not every comment asks for a change. The agent
-   can reply instead (`Outcome.Reply`). An iteration with a reply and no
-   commits succeeds, where a first run with no changes asks for input.
-5. **Replies on the ticket.** When an iteration starts, the factory comments
-   that it's on it. When it ends, it replies with what changed (or the
-   answer), the preview link and the commits. The MR description is
-   updated with the new summary (`ChangeRequestUpdater`), and the MR gets a
-   comment listing what this iteration changed.
-6. **Starting one.** From the CLI, `run <ticket>` on a ticket whose last
-   run succeeded is an iteration, if there is new feedback. With the daemon,
-   the comment trigger (`trigger/trellocomments`, which already starts first
-   runs) starts one as soon as someone comments. A comment that
-   arrives while a run is in progress is picked up when it ends.
+1. **Feedback.** At `fetch_ticket`, the comments since the ticket's last
+   successful run read it are the feedback, minus those the factory wrote
+   itself (`tracker.Comment.Mine`; GitHub's tracker tells them by their
+   `Signature`), so the factory never answers itself. Comments that came in
+   while that run worked count, as it never saw them.
+2. **The prompt** says the agent is continuing its own work, quotes its
+   previous summary, and lists the feedback apart from the earlier
+   comments. `agent.Task` has `Previous *Outcome` and `Feedback`. The
+   agent's earlier session isn't resumed: each run is a fresh checkout, and
+   the summary, the branch and the ticket carry the context.
+3. **The agent decides what the feedback asks of it.** A change: it makes
+   it on top of the branch. A question: it answers (`Outcome.Reply`)
+   without changing anything. Something it would have to guess at: it asks
+   on the ticket, as in a first run, and the next comment continues the
+   same iteration with the answer. Nothing, because people were talking among
+   themselves: it reports `Outcome.Ignored`, and the run ends after
+   `implement` without posting.
+   A first run can answer too: when the ticket only asks a question, the
+   agent replies and changes nothing, and the run succeeds with no branch
+   or MR instead of asking what should change. Its ticket is then followed
+   like any other.
+4. **Replies.** The ticket gets the reply (what changed this time, or the
+   answer) with the preview links, rather than the summary. The MR's
+   description gets the new summary, which describes the whole change, and
+   the MR a comment with the reply.
+5. **Starting one.** `trigger/githubcomments` follows the conversation of
+   every issue the factory has finished a run on: any later comment, with
+   or without a mention, starts an iteration (`run.Request.Iteration`) and
+   gets an "eyes" reaction, not a reply. A comment that arrives while a run
+   works starts one when it succeeds (kept in memory: lost if the daemon
+   restarts meanwhile). Following stops when the ticket's environment is
+   torn down. An iteration request that finds no new comments, because an
+   earlier one already read them, ends without doing anything. From the
+   CLI, `run <ticket>` on a ticket with new comments since its last
+   successful run is an iteration too.
+6. **Who may steer it.** A comment becomes part of the agent's prompt, so
+   only people who may start runs should be able to comment: on GitHub, a
+   private repository's collaborators. Don't follow a public repository's
+   issues.
 
 This is also the answer to open question 4: a new run continues the
 existing branch. Starting fresh stays possible by closing the MR and
@@ -1378,8 +1391,8 @@ untouched until the user asks.
   unfinished (queued, running, awaiting approval, waiting, needs input or
   failed): resume or cancel it first. After a run succeeded or was cancelled,
   a new run continues the existing branch if it is still on the forge, and
-  reuses the environment and MRs (thanks to the idempotent keys). From M4,
-  that new run is an [iteration](#iteration) on the ticket's feedback.
+  reuses the environment and MRs (thanks to the idempotent keys). With new
+  comments on the ticket, that new run is an [iteration](#iteration) on them.
 - **Agent access:** the agent component's own credentials, including push
   access to the forges, plus whatever the factory declares in `AgentEnv`
   (design rule 7). Within its work the agent isn't restricted (§1).
@@ -1736,7 +1749,7 @@ stopped the agent's dev stack with a `Cleanup` component; it is gone.)
 | M1 ✅ | Components and human actions, each passing its conformance suite against a fake of its API, and a real end-to-end run from BlankTracker's repository. Scenario A end to end from the CLI: `tracker/trello`, `forge/gitlab`, `agent/claudecode`, `env/digitalocean`, `dns/cloudflare`, `deploy/dockercompose`, `deploy/cfworkers`, `notify/ticket`, `notify/slack`, [human actions](#human-actions). The BlankTracker factory itself lives in BlankTracker's repository (`hinziel/`), not here |
 | M2 | [`daemon`](#the-daemon) ✅ (with `trigger/trellocomments`); [teardown](#teardown) ✅ (`deploy.Destroyer`, `env list` / `env destroy`, `Factory.Teardown`, `teardown` comments); the factory as a container image and [`host install-daemon`](#hosting-a-factory) ✅ (Cloudflare Tunnel routing deferred: polling triggers don't need it); the [agent's sandbox](#the-agents-sandbox) ✅ (optional: a container per run, with Docker inside when the factory asks) and parallel runs (`daemon --runs N`) ✅; [per-environment certificates](#per-environment-certificates) ✅ (`cert.Issuer`, `cert/cloudflare`); `env up` ✅ |
 | M3 | Build-a-factory guide + Claude skill, and the conformance suites it relies on. Accepted when an agent rebuilds BlankTracker's factory from scratch with it |
-| M4 | [Iteration](#iteration): BlankTracker's factory takes feedback from comments on the Trello card and iterates on the same branch, environment and MRs, replying on the card. Feedback and own-comment detection in trackers, `Previous`/`Feedback`/`Session` for agents, `Outcome.Reply`, iteration requests in `trigger/trellocomments` |
+| M4 | [Iteration](#iteration): the factory takes feedback from comments on the ticket and iterates on the same branch, environment and MRs, replying on the ticket. Done for GitHub ✅ (`Comment.Mine`, `Task.Previous`/`Feedback`, `Outcome.Reply`/`Ignored`, `trigger/githubcomments` following finished issues). Left: Trello (`Mine` in `tracker/trello`, iterations in `trigger/trellocomments`), and BlankTracker's factory on it |
 | M5 | Scenario B: `tracker/jira`, `forge/forgejo`, `deploy/sshnginx` |
 | M6 | Gates/approve, hardening |
 | M7 | Scenario C: `forge/github` ✅, `tracker/github` ✅ (issues), `trigger/githubcomments` ✅ (with answers), the Dev Hub login asked for on the ticket ✅, `deploy/scratchorg` ✅, `retrieve` step, browser tooling for `agent/claudecode` |

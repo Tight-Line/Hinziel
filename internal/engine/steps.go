@@ -59,9 +59,73 @@ func (x *execution) fetchTicket(ctx context.Context) error {
 		return err
 	}
 	x.r.Ticket = t
+	if err := x.findFeedback(ctx); err != nil {
+		return err
+	}
+	if x.r.Request.Iteration && len(x.r.Feedback) == 0 {
+		return nil // nothing to do: the run ends here
+	}
 	x.downloadAttachments(ctx)
 	x.moveTicket(ctx, tracker.StageInProgress)
 	return nil
+}
+
+// findFeedback makes the run an iteration (README, "Iteration") when the
+// ticket's last run succeeded and people have commented since it read the
+// ticket: those comments, without Hinziel's own, are the feedback. Comments
+// that came in while that run worked count, as it never saw them.
+func (x *execution) findFeedback(ctx context.Context) error {
+	x.r.Previous, x.r.Feedback = "", nil
+	runs, err := x.e.store.List(ctx, run.Filter{Factory: x.p.Name, Ticket: &x.r.Request.Ticket, Status: []run.Status{run.StatusSucceeded}})
+	if err != nil {
+		return err
+	}
+	var prev *run.Snapshot
+	for i := range runs {
+		if s := &runs[i]; s.ID != x.r.ID && (prev == nil || s.StartedAt.After(prev.StartedAt)) {
+			prev = s
+		}
+	}
+	if prev == nil {
+		return nil
+	}
+	p, err := x.e.store.Load(ctx, prev.ID)
+	if err != nil {
+		return err
+	}
+	read := p.StartedAt
+	for _, s := range p.Steps {
+		if s.Name == StepFetchTicket && !s.Finished.IsZero() {
+			read = s.Finished
+		}
+	}
+	for _, c := range x.r.Ticket.Comments {
+		if !c.Mine && c.At.After(read) {
+			x.r.Feedback = append(x.r.Feedback, c)
+		}
+	}
+	if len(x.r.Feedback) > 0 || x.r.Request.Iteration {
+		x.r.Previous = p.ID
+		x.logf(StepFetchTicket, "iteration on run %s: %d new comments", p.ID, len(x.r.Feedback))
+	}
+	return nil
+}
+
+// previousWork is the ticket's last run before this iteration that did
+// something: runs that ignored their feedback, or had none, are passed over.
+func (x *execution) previousWork(ctx context.Context) (*run.Run, error) {
+	id := x.r.Previous
+	for id != "" {
+		p, err := x.e.store.Load(ctx, id)
+		if err != nil {
+			return nil, err
+		}
+		if p.Outcome != nil && !p.Outcome.Ignored {
+			return p, nil
+		}
+		id = p.Previous
+	}
+	return nil, nil
 }
 
 // maxAttachment is the largest attachment downloaded for the agent.
@@ -286,6 +350,14 @@ func (x *execution) carryState(ctx context.Context, e *env.Environment) error {
 	if prev == nil {
 		return nil
 	}
+	// What it deployed is still there: an iteration doesn't deploy the
+	// same commit again.
+	if x.r.Deployments == nil && len(prev.Deployments) > 0 {
+		x.r.Deployments = map[string]*deploy.Deployment{}
+		for k, d := range prev.Deployments {
+			x.r.Deployments[k] = d
+		}
+	}
 	for k, v := range prev.Environment.State {
 		if _, ok := e.State[k]; ok {
 			continue
@@ -418,6 +490,17 @@ func (x *execution) implement(ctx context.Context) error {
 		sb = sandbox.NewLazy(x.p.Sandbox, x.sandboxSpec(srv.path))
 		task.Sandbox = sb
 	}
+	if x.r.Previous != "" {
+		p, err := x.previousWork(ctx)
+		if err != nil {
+			return err
+		}
+		task.Feedback = x.r.Feedback
+		task.Previous = &agent.Outcome{}
+		if p != nil && p.Outcome != nil {
+			task.Previous = p.Outcome
+		}
+	}
 	task.Prompt = prompt(x.p, x.r, task)
 
 	out, err := x.p.Agent.Implement(ctx, task)
@@ -432,6 +515,9 @@ func (x *execution) implement(ctx context.Context) error {
 	}
 	if out == nil {
 		out = &agent.Outcome{}
+	}
+	if x.r.Previous == "" {
+		out.Ignored = false // only feedback can be ignored
 	}
 	x.r.Outcome = out
 	return nil
@@ -494,7 +580,7 @@ func (x *execution) finalizeBranch(ctx context.Context) error {
 		x.r.Commits[cfg.Name] = head
 		x.logf(StepFinalizeBranch, "%s: %s pushed", cfg.Name, short(head))
 	}
-	if len(x.r.Commits) == 0 {
+	if len(x.r.Commits) == 0 && !x.answered() {
 		return &core.NeedsInputError{Question: noChangesQuestion(x.r)}
 	}
 	return nil
@@ -573,7 +659,7 @@ func (x *execution) publish(ctx context.Context) error {
 				return fmt.Errorf("repo %s: %w", cfg.Name, err)
 			}
 		}
-		if err := cfg.Forge.CommentChangeRequest(ctx, cr, msg); err != nil {
+		if err := cfg.Forge.CommentChangeRequest(ctx, cr, withReply(x.r, msg)); err != nil {
 			return fmt.Errorf("repo %s: %w", cfg.Name, err)
 		}
 	}

@@ -11,6 +11,19 @@
 // component's question, such as a login, or to the agent's, which reads it
 // on the issue. Only a mention with "teardown" still means that.
 //
+// Once a run has finished on an issue, the trigger follows its conversation:
+// every later comment, whoever it's from and with or without the mention,
+// starts an iteration (README, "Iteration"), in which the agent decides
+// whether the comments ask it for a change, an answer or nothing. The
+// comment gets an "eyes" reaction rather than a reply, so a conversation
+// among people isn't interrupted. A comment that comes in while a run is
+// working starts one when that run succeeds; one that comes in while it
+// waits for approval or has failed does not. Following stops when the
+// issue's environment is torn down (when the issue is closed, say), until
+// someone asks again with the mention and "implement". Only the
+// repository's collaborators can comment on a private repository; on a
+// public one, anyone can, so don't use it there.
+//
 // It polls the repository's issue comments, so it needs no public URL and no
 // webhook: it runs anywhere the daemon does, a laptop included. Only
 // comments made while it runs count: those from before it started, or from
@@ -74,6 +87,9 @@ type Trigger struct {
 	api       *apiclient.Client
 	implement *regexp.Regexp
 	teardown  *regexp.Regexp
+	// pending are issues commented on while a run worked: an iteration
+	// starts once it succeeds. Kept in memory only, by the poller.
+	pending map[string]string // issue -> who commented
 }
 
 var (
@@ -103,6 +119,7 @@ func New(opts Options) *Trigger {
 		opts:      opts,
 		implement: wordRE(opts.ImplementWord),
 		teardown:  wordRE(opts.TeardownWord),
+		pending:   map[string]string{},
 		api: &apiclient.Client{Name: "github", BaseURL: base, Auth: func(r *http.Request) {
 			r.Header.Set("Authorization", "Bearer "+opts.Token)
 			r.Header.Set("Accept", "application/vnd.github+json")
@@ -232,15 +249,78 @@ func (t *Trigger) poll(ctx context.Context, d trigger.Dispatcher, mention *regex
 			// An answer may well contain the word "implement".
 			var answered bool
 			answered, err = t.answer(ctx, d, issue, c.User.Login, strings.TrimSpace(mention.ReplaceAllString(c.Body, "$1$2")))
-			if err == nil && !answered && implement {
-				err = t.start(ctx, d, issue, c.User.Login)
+			if err == nil && !answered {
+				if implement {
+					err = t.start(ctx, d, issue, c.User.Login)
+				} else {
+					err = t.follow(ctx, d, issue, c)
+				}
 			}
 		}
 		if err != nil {
 			return since, lastID, err
 		}
 	}
-	return since, lastID, nil
+	return since, lastID, t.startPending(ctx, d)
+}
+
+// follow starts an iteration for a comment on an issue whose last run
+// succeeded, or one later if a run is working on it now.
+func (t *Trigger) follow(ctx context.Context, d trigger.Dispatcher, issue string, c comment) error {
+	latest, err := d.Latest(ctx, tracker.TicketRef{ID: issue})
+	if err != nil || latest == nil || !latest.EnvironmentDestroyed.IsZero() {
+		return err
+	}
+	switch latest.Status {
+	case run.StatusSucceeded:
+		if err := t.iterate(ctx, d, issue, c.User.Login); err != nil {
+			return err
+		}
+	case run.StatusQueued, run.StatusRunning, run.StatusWaiting:
+		t.pending[issue] = c.User.Login
+	default:
+		return nil
+	}
+	return t.react(ctx, c.ID, "eyes")
+}
+
+// startPending starts the iterations that waited for a run to end.
+func (t *Trigger) startPending(ctx context.Context, d trigger.Dispatcher) error {
+	var errs []error
+	for issue, by := range t.pending {
+		latest, err := d.Latest(ctx, tracker.TicketRef{ID: issue})
+		if err != nil {
+			errs = append(errs, err)
+			continue
+		}
+		switch {
+		case latest == nil:
+			delete(t.pending, issue)
+		case latest.Status == run.StatusSucceeded:
+			delete(t.pending, issue)
+			errs = append(errs, t.iterate(ctx, d, issue, by))
+		case latest.Status == run.StatusQueued || latest.Status == run.StatusRunning || latest.Status == run.StatusWaiting:
+		default: // it stopped: whoever deals with that starts the next one
+			delete(t.pending, issue)
+		}
+	}
+	return errors.Join(errs...)
+}
+
+// iterate submits a run that continues the issue's work. It replies only
+// if that fails: the result is the reply.
+func (t *Trigger) iterate(ctx context.Context, d trigger.Dispatcher, issue, by string) error {
+	_, err := d.Submit(ctx, run.Request{Ticket: tracker.TicketRef{ID: issue}, RequestedBy: "github:" + by, Iteration: true})
+	if err == nil {
+		return nil
+	}
+	return t.reply(ctx, issue, fmt.Sprintf("@%s, I couldn't pick up your comment: %v", by, err))
+}
+
+// react puts a reaction on an issue comment, to show it was seen.
+func (t *Trigger) react(ctx context.Context, id int64, content string) error {
+	return t.api.Do(ctx, http.MethodPost, fmt.Sprintf("%s/issues/comments/%d/reactions", t.repoPath(), id),
+		nil, map[string]string{"content": content}, nil)
 }
 
 // start submits a run for the issue and replies on it.

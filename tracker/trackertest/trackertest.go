@@ -80,6 +80,9 @@ func (f *Fake) Comment(_ context.Context, id string, msg core.Message) error {
 		return fmt.Errorf("ticket %q not found", id)
 	}
 	f.comments[id] = append(f.comments[id], msg)
+	// As on a real tracker, the ticket shows it, marked as Hinziel's.
+	t := f.tickets[id]
+	t.Comments = append(t.Comments, tracker.Comment{Author: "hinziel", Body: msg.Body, At: time.Now(), Mine: true})
 	return nil
 }
 

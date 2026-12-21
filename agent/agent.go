@@ -41,6 +41,15 @@ type Task struct {
 	// TempDir is for the agent component's own files, such as the file the
 	// agent reports its outcome in. The agent's processes can reach it.
 	TempDir string
+	// Previous is what the agent reported when it last finished this
+	// ticket, set when this run is an iteration: people commented on the
+	// ticket since (Feedback), and the run continues the same branch,
+	// environment and change requests. Nil on a ticket's first run.
+	Previous *Outcome
+	// Feedback are the comments on the ticket since the previous run read
+	// it, without Hinziel's own: what this iteration is about. They are
+	// in Ticket.Comments too, with the earlier ones.
+	Feedback []tracker.Comment
 }
 
 // Sandbox runs the agent's processes in the run's container.
@@ -81,7 +90,15 @@ type Outcome struct {
 	// (e.g. org settings the Salesforce Metadata API can't deploy, a production
 	// secret to set). Listed in the change request and notifications.
 	ManualSteps []string `json:"manual_steps,omitempty"`
-	Usage       Usage    `json:"usage"`
+	// Reply is for the ticket, in an iteration: what this iteration changed,
+	// or the answer to a question, while Summary describes the whole change
+	// for the change request. "" = the ticket gets Summary.
+	Reply string `json:"reply,omitempty"`
+	// Ignored means the feedback asked nothing of the agent (people talking
+	// among themselves, a thanks): it changed nothing, and the run ends
+	// without posting anything. Only in an iteration.
+	Ignored bool  `json:"ignored,omitempty"`
+	Usage   Usage `json:"usage"`
 }
 
 type Usage struct {

@@ -24,6 +24,10 @@ type Request struct {
 	// provisions the environment the factory would name for a ticket with
 	// this key and deploys the target branches to it, and does nothing else.
 	EnvKey string `json:"env_key,omitempty"`
+	// Iteration asks only for an iteration on the ticket's latest comments
+	// (Snapshot.Previous): with no new comments, the run ends without
+	// doing anything. Set by triggers that follow a ticket's conversation.
+	Iteration bool `json:"iteration,omitempty"`
 }
 
 type Status string
@@ -46,7 +50,10 @@ type Snapshot struct {
 	Status      Status          `json:"status"`
 	CurrentStep string          `json:"current_step"`
 	Ticket      *tracker.Ticket `json:"ticket,omitempty"`
-	Branch      string          `json:"branch,omitempty"` // same name in every repo
+	// Previous is the ticket's earlier run this one iterates on, when people
+	// commented on the ticket after that run finished (agent.Task.Previous).
+	Previous ID     `json:"previous,omitempty"`
+	Branch   string `json:"branch,omitempty"` // same name in every repo
 	// ChangeRequests has one entry per repo the run changed, keyed by repo name.
 	// Repos without changes get no change request.
 	ChangeRequests map[string]*forge.ChangeRequest `json:"change_requests,omitempty"`
@@ -72,6 +79,8 @@ type Run struct {
 	Request Request           `json:"request"`
 	Commits map[string]string `json:"commits,omitempty"` // repo name -> pushed head
 	Outcome *agent.Outcome    `json:"outcome,omitempty"`
+	// Feedback are the comments that made this run an iteration (Previous).
+	Feedback []tracker.Comment `json:"feedback,omitempty"`
 	// Approved lists the gates (step names) this run has been approved past.
 	Approved []string `json:"approved,omitempty"`
 	// Question is what a needs_input run waits to be told, when a component

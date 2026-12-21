@@ -74,9 +74,13 @@ type Ticket struct {
 }
 
 type Comment struct {
+	ID     string    `json:"id,omitempty"` // tracker-native, stable
 	Author string    `json:"author"`
 	Body   string    `json:"body"`
 	At     time.Time `json:"at"`
+	// Mine marks a comment Hinziel posted itself, which is never feedback
+	// (agent.Task.Feedback): the factory must not answer itself.
+	Mine bool `json:"mine,omitempty"`
 }
 
 type Attachment struct {

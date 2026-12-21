@@ -30,6 +30,12 @@ ok)
 question)
   printf '%s' '{"summary":"","question":"Which columns should the export have?"}' > "$HINZIEL_OUTCOME"
   say '{"type":"result","subtype":"success","is_error":false,"result":"I need input."}' ;;
+reply)
+  printf '%s' '{"summary":"Added CSV export, with a header.","reply":"Added the header row.","ignored":false}' > "$HINZIEL_OUTCOME"
+  say '{"type":"result","subtype":"success","is_error":false,"result":"Done."}' ;;
+ignored)
+  printf '%s' '{"summary":"","ignored":true}' > "$HINZIEL_OUTCOME"
+  say '{"type":"result","subtype":"success","is_error":false,"result":"Not for me."}' ;;
 background)
   sleep 300 >/dev/null 2>&1 &
   echo $! > "$FAKE_LOG.bgpid"
@@ -234,5 +240,20 @@ func TestIntegration(t *testing.T) {
 	}
 	if out.Summary == "" {
 		t.Error("no summary")
+	}
+}
+
+func TestReplyAndIgnored(t *testing.T) {
+	a, task, _ := setup(t, "reply", 1)
+	out, err := a.Implement(context.Background(), task)
+	if err != nil || out.Reply != "Added the header row." || out.Summary != "Added CSV export, with a header." || out.Ignored {
+		t.Errorf("reply: %+v, %v", out, err)
+	}
+	a, task, _ = setup(t, "ignored", 1)
+	if out, err := a.Implement(context.Background(), task); err != nil || !out.Ignored {
+		t.Errorf("ignored: %+v, %v", out, err)
+	}
+	if !strings.Contains(a.systemPrompt(), `"ignored": false`) {
+		t.Error("the system prompt doesn't document the new fields")
 	}
 }

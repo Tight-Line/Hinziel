@@ -25,6 +25,7 @@ type fakeGitHub struct {
 	mu       sync.Mutex
 	comments []map[string]any // oldest first
 	replies  map[string][]string
+	reacted  []string // "<comment id>:<content>"
 	login    string
 }
 
@@ -84,6 +85,12 @@ func (f *fakeGitHub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		page = max(page, 1)
 		out = out[min((page-1)*per, len(out)):min(page*per, len(out))]
 		json.NewEncoder(w).Encode(out)
+	case r.Method == "POST" && strings.HasPrefix(path, repo+"/issues/comments/") && strings.HasSuffix(path, "/reactions"):
+		var body struct{ Content string }
+		json.NewDecoder(r.Body).Decode(&body)
+		id := strings.TrimSuffix(strings.TrimPrefix(path, repo+"/issues/comments/"), "/reactions")
+		f.reacted = append(f.reacted, id+":"+body.Content)
+		w.Write([]byte("{}"))
 	case r.Method == "POST" && strings.HasPrefix(path, repo+"/issues/") && strings.HasSuffix(path, "/comments"):
 		var body struct{ Body string }
 		json.NewDecoder(r.Body).Decode(&body)
@@ -110,6 +117,7 @@ type fakeDispatcher struct {
 	teardowns []string
 	asking    map[string]bool
 	answers   []string
+	latest    map[string]*run.Snapshot // by issue
 }
 
 func (d *fakeDispatcher) Teardown(_ context.Context, ticket tracker.TicketRef, requestedBy string) (string, error) {
@@ -127,7 +135,7 @@ func (d *fakeDispatcher) Submit(_ context.Context, req run.Request) (run.ID, err
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	for _, r := range d.reqs {
-		if r.Ticket == req.Ticket {
+		if r.Ticket == req.Ticket && !req.Iteration {
 			return "", errors.New("ticket already has run r1 (running)")
 		}
 	}
@@ -151,8 +159,16 @@ func (d *fakeDispatcher) Answer(_ context.Context, ticket tracker.TicketRef, tex
 	d.answers = append(d.answers, ticket.ID+": "+text+" by "+by)
 	return "r7", nil
 }
-func (d *fakeDispatcher) Latest(context.Context, tracker.TicketRef) (*run.Snapshot, error) {
-	return nil, nil
+func (d *fakeDispatcher) Latest(_ context.Context, ticket tracker.TicketRef) (*run.Snapshot, error) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return d.latest[ticket.ID], nil
+}
+
+func (d *fakeDispatcher) setLatest(issue string, s run.Snapshot) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	d.latest[issue] = &s
 }
 
 func (d *fakeDispatcher) requests() []string {
@@ -160,7 +176,11 @@ func (d *fakeDispatcher) requests() []string {
 	defer d.mu.Unlock()
 	var out []string
 	for _, r := range d.reqs {
-		out = append(out, r.Ticket.ID+" by "+r.RequestedBy)
+		line := r.Ticket.ID + " by " + r.RequestedBy
+		if r.Iteration {
+			line += " (iteration)"
+		}
+		out = append(out, line)
 	}
 	return out
 }
@@ -337,5 +357,46 @@ func TestCommentsAnswer(t *testing.T) {
 	}
 	if got, want := d.requests(), []string{"3 by github:ante"}; !slices.Equal(got, want) {
 		t.Errorf("runs: %q, want %q", got, want)
+	}
+}
+
+func TestCommentsAfterARunStartIterations(t *testing.T) {
+	tr, f := newTest(t, Options{})
+	d := &fakeDispatcher{latest: map[string]*run.Snapshot{
+		"1": {Status: run.StatusSucceeded},
+		"2": {Status: run.StatusRunning},
+		"4": {Status: run.StatusSucceeded, EnvironmentDestroyed: time.Now()},
+		"5": {Status: run.StatusFailed},
+	}}
+	start(t, tr, d)
+
+	f.comment("dana", "1", "Can the label say Waiting since?") // 1: an iteration
+	f.comment("hinziel", "1", "Done.\n\n"+ghtracker.Signature) // 2: never its own
+	f.comment("dana", "2", "Also on the list view, please")    // 3: once the run ends
+	f.comment("dana", "3", "No run here yet")                  // 4: Hinziel isn't on it
+	f.comment("dana", "4", "Reopening this")                   // 5: its org is gone
+	f.comment("dana", "5", "Any news?")                        // 6: failed: someone looks
+	eventually(t, "the iteration on #1", func() bool { return len(d.requests()) == 1 })
+	eventually(t, "both reactions", func() bool {
+		f.mu.Lock()
+		defer f.mu.Unlock()
+		return len(f.reacted) == 2
+	})
+	d.setLatest("2", run.Snapshot{Status: run.StatusSucceeded})
+	eventually(t, "the iteration on #2", func() bool { return len(d.requests()) == 2 })
+
+	if want := []string{"1 by github:dana (iteration)", "2 by github:dana (iteration)"}; !slices.Equal(d.requests(), want) {
+		t.Errorf("runs: %q, want %q", d.requests(), want)
+	}
+	f.mu.Lock()
+	reacted := slices.Clone(f.reacted)
+	f.mu.Unlock()
+	if want := []string{"1:eyes", "3:eyes"}; !slices.Equal(reacted, want) {
+		t.Errorf("reactions: %q, want %q", reacted, want)
+	}
+	for _, issue := range []string{"1", "2", "3", "4", "5"} {
+		if r := f.repliesTo(issue); len(r) > 0 {
+			t.Errorf("#%s: following a conversation must not reply, got %q", issue, r)
+		}
 	}
 }

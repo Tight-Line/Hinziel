@@ -120,6 +120,7 @@ type label struct {
 }
 
 type comment struct {
+	ID   int64 `json:"id"`
 	User struct {
 		Login string `json:"login"`
 	} `json:"user"`
@@ -218,7 +219,12 @@ func (t *Tracker) Fetch(ctx context.Context, id string) (*tracker.Ticket, error)
 			return nil, fmt.Errorf("comments on #%s: %w", n, err)
 		}
 		for _, c := range cs {
-			tk.Comments = append(tk.Comments, tracker.Comment{Author: c.User.Login, Body: c.Body, At: c.CreatedAt})
+			tk.Comments = append(tk.Comments, tracker.Comment{
+				ID: strconv.FormatInt(c.ID, 10), Author: c.User.Login, Body: c.Body, At: c.CreatedAt,
+				// Hinziel may post under the same user as a person, so
+				// its own comments are told by their Signature.
+				Mine: strings.HasSuffix(strings.TrimSpace(c.Body), Signature),
+			})
 		}
 		if len(cs) < 100 {
 			return tk, nil

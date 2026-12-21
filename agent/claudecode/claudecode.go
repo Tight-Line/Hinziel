@@ -79,11 +79,13 @@ These rules come from Hinziel and override anything the project's instructions (
 Everything else in the project's instructions still applies, such as coding conventions, how to run tests and checks, and documentation the project expects.
 
 When you have finished, write a JSON object to the file named by the HINZIEL_OUTCOME environment variable:
-{"summary": "...", "commit_message": "...", "manual_steps": ["..."], "question": ""}
+{"summary": "...", "commit_message": "...", "manual_steps": ["..."], "question": "", "reply": "", "ignored": false}
 - summary: Markdown for the reviewers of the merge request and the people on the ticket: what you changed, why, and how you tested it.
 - commit_message: optional; used for anything Hinziel commits after you.
 - manual_steps: things a human must do that the change can't carry, such as a secret to set in production. Empty if none.
-- question: leave empty, unless you can't continue without a decision from a human. Then don't guess: commit and push whatever is useful, put your question here, and stop. Hinziel posts it on the ticket and runs you again once it's answered.`
+- question: leave empty, unless you can't continue without a decision from a human. Then don't guess: commit and push whatever is useful, put your question here, and stop. Hinziel posts it on the ticket and runs you again once it's answered.
+- reply: Markdown for the people on the ticket, when you answer a question instead of changing anything, or when the task says you're continuing your earlier work because of new comments: what you changed this time and how to try it, or your answer.
+- ignored: only when continuing your earlier work. Set it to true, and leave everything else empty, when the new comments ask nothing of you; then nothing is posted.`
 
 // outcomeFile is what the agent writes to $HINZIEL_OUTCOME.
 type outcomeFile struct {
@@ -91,6 +93,8 @@ type outcomeFile struct {
 	CommitMessage string   `json:"commit_message"`
 	ManualSteps   []string `json:"manual_steps"`
 	Question      string   `json:"question"`
+	Reply         string   `json:"reply"`
+	Ignored       bool     `json:"ignored"`
 }
 
 // Implement runs Claude Code on the task.
@@ -196,6 +200,8 @@ func (a *Agent) Implement(ctx context.Context, task *agent.Task) (*agent.Outcome
 	}
 	out.CommitMessage = strings.TrimSpace(of.CommitMessage)
 	out.ManualSteps = of.ManualSteps
+	out.Reply = strings.TrimSpace(of.Reply)
+	out.Ignored = of.Ignored
 	return out, nil
 }
 

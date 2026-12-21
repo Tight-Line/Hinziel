@@ -1,0 +1,255 @@
+package engine
+
+import (
+	"context"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/Tight-Line/hinziel/agent"
+	"github.com/Tight-Line/hinziel/core"
+	"github.com/Tight-Line/hinziel/internal/gittest"
+	"github.com/Tight-Line/hinziel/run"
+	"github.com/Tight-Line/hinziel/tracker"
+)
+
+// firstRun runs T-1 once, with an agent that adds export.go.
+func firstRun(t *testing.T, f *fixture) *run.Run {
+	t.Helper()
+	f.agent.Func = func(ctx context.Context, task *agent.Task) (*agent.Outcome, error) {
+		commitAndPush(t, checkout(task, "api"), "export.go", "package main // csv\n")
+		return &agent.Outcome{Summary: "Added CSV export."}, nil
+	}
+	r, err := f.start()
+	if err != nil || r.Status != run.StatusSucceeded {
+		t.Fatalf("first run: %v %s %s", err, r.Status, r.Error)
+	}
+	return r
+}
+
+// iterate submits and executes a run that a comment trigger starts.
+func (f *fixture) iterate() *run.Run {
+	f.t.Helper()
+	r, err := f.eng.Submit(f.ctx, run.Request{Factory: "shop", Ticket: tracker.TicketRef{ID: "T-1"}, Iteration: true})
+	if err != nil {
+		f.t.Fatal(err)
+	}
+	if err := f.eng.Execute(f.ctx, r.ID); err != nil {
+		f.t.Fatal(err)
+	}
+	return f.load(r.ID)
+}
+
+func TestIterationContinuesTheWorkWithTheNewComments(t *testing.T) {
+	f := newFixture(t)
+	first := firstRun(t, f)
+	deploys := len(f.apiDep.Deployed())
+	posted := len(f.tracker.Comments("T-1"))
+
+	f.tracker.AddComment("T-1", "pm", "Please add a header row.")
+	f.agent.Func = func(ctx context.Context, task *agent.Task) (*agent.Outcome, error) {
+		if task.Previous == nil || task.Previous.Summary != "Added CSV export." {
+			t.Errorf("Previous: %+v", task.Previous)
+		}
+		if len(task.Feedback) != 1 || task.Feedback[0].Body != "Please add a header row." {
+			t.Errorf("Feedback: %+v", task.Feedback)
+		}
+		for _, want := range []string{"Continue ticket T-1", "## New comments", "Please add a header row.", "> Added CSV export."} {
+			if !strings.Contains(task.Prompt, want) {
+				t.Errorf("prompt lacks %q:\n%s", want, task.Prompt)
+			}
+		}
+		// Its own result comment is context, never feedback.
+		news := task.Prompt[strings.Index(task.Prompt, "## New comments"):]
+		if strings.Contains(news, "ready for review") || strings.Contains(news, "**hinziel:**") {
+			t.Errorf("Hinziel's own comment is in the feedback:\n%s", news)
+		}
+		api := checkout(task, "api")
+		if out, err := gittest.Output(api, "log", "--format=%s"); err != nil || !strings.Contains(out, "agent: export.go") {
+			t.Errorf("the branch doesn't continue the earlier work: %v %s", err, out)
+		}
+		commitAndPush(t, api, "header.go", "package main // header\n")
+		return &agent.Outcome{Summary: "Added CSV export, with a header row.", Reply: "Added the header row."}, nil
+	}
+	r := f.iterate()
+	if r.Status != run.StatusSucceeded {
+		t.Fatalf("iteration: %s %s", r.Status, r.Error)
+	}
+	if r.Previous != first.ID || r.Branch != first.Branch {
+		t.Errorf("Previous %q, branch %q; want %q, %q", r.Previous, r.Branch, first.ID, first.Branch)
+	}
+	// deploy_base had nothing new to deploy; deploy took the new commit.
+	if got := f.apiDep.Deployed()[deploys:]; len(got) != 1 || got[0].Commit != r.Commits["api"] {
+		t.Errorf("deploys in the iteration: %+v", got)
+	}
+	comments := f.tracker.Comments("T-1")[posted:]
+	if len(comments) != 1 || !strings.HasPrefix(comments[0].Body, "Added the header row.") || strings.Contains(comments[0].Body, "with a header row") {
+		t.Errorf("the ticket should get the reply, not the summary: %+v", comments)
+	}
+	cr := r.ChangeRequests["api"]
+	if desc := f.api.Input(cr.ID).Description.Body; !strings.Contains(desc, "Added CSV export, with a header row.") {
+		t.Errorf("the change request should describe the whole change: %q", desc)
+	}
+	if f.tracker.Stage("T-1") != tracker.StageInReview {
+		t.Errorf("stage %s", f.tracker.Stage("T-1"))
+	}
+}
+
+func TestIterationThatIgnoresTheCommentsEndsQuietly(t *testing.T) {
+	f := newFixture(t)
+	firstRun(t, f)
+	posted := len(f.tracker.Comments("T-1"))
+
+	f.tracker.AddComment("T-1", "pm", "@ana, can you look at this tomorrow?")
+	f.agent.Func = func(ctx context.Context, task *agent.Task) (*agent.Outcome, error) {
+		return &agent.Outcome{Ignored: true}, nil
+	}
+	r := f.iterate()
+	if r.Status != run.StatusSucceeded {
+		t.Fatalf("status %s %s", r.Status, r.Error)
+	}
+	for _, name := range []string{StepFinalizeBranch, StepOpenChangeRequest, StepDeploy, StepPublish} {
+		if s := f.step(r, name); s.Status != stepSkipped {
+			t.Errorf("step %s is %s, want skipped", name, s.Status)
+		}
+	}
+	if got := f.tracker.Comments("T-1")[posted:]; len(got) != 0 {
+		t.Errorf("an ignored comment got replies: %+v", got)
+	}
+	if f.tracker.Stage("T-1") != tracker.StageInReview {
+		t.Errorf("stage %s", f.tracker.Stage("T-1"))
+	}
+
+	// The next iteration still knows what the work is.
+	f.tracker.AddComment("T-1", "pm", "Rename the file to report.csv.")
+	f.agent.Func = func(ctx context.Context, task *agent.Task) (*agent.Outcome, error) {
+		if task.Previous == nil || task.Previous.Summary != "Added CSV export." {
+			t.Errorf("Previous after an ignored run: %+v", task.Previous)
+		}
+		if len(task.Feedback) != 1 || !strings.Contains(task.Feedback[0].Body, "report.csv") {
+			t.Errorf("Feedback: %+v", task.Feedback)
+		}
+		return &agent.Outcome{Reply: "Nothing to rename: it's already called that."}, nil
+	}
+	if r := f.iterate(); r.Status != run.StatusSucceeded {
+		t.Fatalf("second iteration: %s %s", r.Status, r.Error)
+	}
+	if got := f.tracker.Comments("T-1")[posted:]; len(got) != 1 || !strings.HasPrefix(got[0].Body, "Nothing to rename") {
+		t.Errorf("an answer without changes: %+v", got)
+	}
+}
+
+func TestIterationWithoutNewCommentsDoesNothing(t *testing.T) {
+	f := newFixture(t)
+	firstRun(t, f)
+	tasks, posted := len(f.agent.Tasks()), len(f.tracker.Comments("T-1"))
+
+	r := f.iterate()
+	if r.Status != run.StatusSucceeded || r.Previous == "" {
+		t.Fatalf("status %s, previous %q", r.Status, r.Previous)
+	}
+	if len(f.agent.Tasks()) != tasks || len(f.tracker.Comments("T-1")) != posted {
+		t.Error("an iteration with nothing new ran the agent or posted")
+	}
+}
+
+func TestRunWithoutIterationIgnoresEarlierRunsWithoutComments(t *testing.T) {
+	f := newFixture(t)
+	firstRun(t, f)
+	f.agent.Func = nil // changes nothing: the branch already differs
+	r, err := f.start()
+	if err != nil || r.Status != run.StatusSucceeded {
+		t.Fatalf("%v %s %s", err, r.Status, r.Error)
+	}
+	tasks := f.agent.Tasks()
+	if last := tasks[len(tasks)-1]; last.Previous != nil || !strings.HasPrefix(last.Prompt, "Implement ticket") {
+		t.Errorf("a plain re-run became an iteration: %+v", last.Previous)
+	}
+}
+
+func TestIterationCanAskAndTheAnswerContinuesIt(t *testing.T) {
+	f := newFixture(t)
+	first := firstRun(t, f)
+	posted := len(f.tracker.Comments("T-1"))
+
+	f.tracker.AddComment("T-1", "pm", "Make it bigger.")
+	calls := 0
+	f.agent.Func = func(ctx context.Context, task *agent.Task) (*agent.Outcome, error) {
+		calls++
+		if !strings.Contains(task.Prompt, "ask your question instead of building") {
+			t.Errorf("the prompt doesn't offer asking:\n%s", task.Prompt)
+		}
+		if calls == 1 {
+			return nil, &core.NeedsInputError{Question: "Bigger: the font, or the number of rows?"}
+		}
+		var got []string
+		for _, c := range task.Feedback {
+			got = append(got, c.Body)
+		}
+		if want := []string{"Make it bigger.", "The font."}; !slices.Equal(got, want) {
+			t.Errorf("feedback after the answer: %q, want %q", got, want)
+		}
+		if task.Previous == nil || task.Previous.Summary != "Added CSV export." {
+			t.Errorf("Previous: %+v", task.Previous)
+		}
+		commitAndPush(t, checkout(task, "api"), "font.go", "package main // big\n")
+		return &agent.Outcome{Summary: "Added CSV export, in a bigger font.", Reply: "The font is bigger now."}, nil
+	}
+	r := f.iterate()
+	if r.Status != run.StatusNeedsInput {
+		t.Fatalf("status %s %s", r.Status, r.Error)
+	}
+	if got := f.tracker.Comments("T-1")[posted:]; len(got) != 1 || !strings.Contains(got[0].Body, "the font, or the number of rows") {
+		t.Fatalf("question not posted: %+v", got)
+	}
+
+	f.tracker.AddComment("T-1", "pm", "The font.")
+	if err := f.eng.Resume(f.ctx, r.ID); err != nil {
+		t.Fatal(err)
+	}
+	if r = f.load(r.ID); r.Status != run.StatusSucceeded || r.Previous != first.ID {
+		t.Fatalf("after the answer: %s %s, previous %q", r.Status, r.Error, r.Previous)
+	}
+	if got := f.tracker.Comments("T-1")[posted:]; len(got) != 2 || !strings.HasPrefix(got[1].Body, "The font is bigger now.") {
+		t.Errorf("reply after the answer: %+v", got)
+	}
+}
+
+func TestFirstRunThatOnlyAnswersSucceedsAndIsFollowed(t *testing.T) {
+	f := newFixture(t)
+	f.agent.Func = func(ctx context.Context, task *agent.Task) (*agent.Outcome, error) {
+		if !strings.Contains(task.Prompt, "only asks a question") {
+			t.Errorf("the prompt doesn't offer answering:\n%s", task.Prompt)
+		}
+		return &agent.Outcome{Summary: "Looked at the export.", Reply: "The export is daily, at midnight."}, nil
+	}
+	r, err := f.start()
+	if err != nil || r.Status != run.StatusSucceeded {
+		t.Fatalf("%v %s %s", err, r.Status, r.Error)
+	}
+	if len(r.ChangeRequests) != 0 || f.api.BranchExists(r.Branch) {
+		t.Errorf("an answer opened change requests %+v or left a branch", r.ChangeRequests)
+	}
+	for _, name := range []string{StepOpenChangeRequest, StepDeploy} {
+		if s := f.step(r, name); s.Status != stepSkipped {
+			t.Errorf("step %s is %s, want skipped", name, s.Status)
+		}
+	}
+	got := f.tracker.Comments("T-1")
+	if len(got) != 1 || !strings.HasPrefix(got[0].Body, "The export is daily, at midnight.") || strings.Contains(got[0].Body, "Could you clarify") {
+		t.Fatalf("the ticket should get the answer: %+v", got)
+	}
+
+	// A follow-up is an iteration that knows the answer, and may change things.
+	f.tracker.AddComment("T-1", "pm", "Make it hourly, then.")
+	f.agent.Func = func(ctx context.Context, task *agent.Task) (*agent.Outcome, error) {
+		if !strings.Contains(task.Prompt, "> The export is daily, at midnight.") || len(task.Feedback) != 1 {
+			t.Errorf("iteration after an answer:\n%s", task.Prompt)
+		}
+		commitAndPush(t, checkout(task, "api"), "cron.go", "package main // hourly\n")
+		return &agent.Outcome{Summary: "The export runs hourly.", Reply: "It's hourly now."}, nil
+	}
+	if r := f.iterate(); r.Status != run.StatusSucceeded || len(r.ChangeRequests) != 1 {
+		t.Fatalf("iteration: %s %s, change requests %+v", r.Status, r.Error, r.ChangeRequests)
+	}
+}

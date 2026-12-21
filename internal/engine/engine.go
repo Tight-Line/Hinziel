@@ -507,6 +507,10 @@ func (x *execution) pipeline(ctx context.Context) error {
 		x.logf(name, "done")
 	}
 
+	if x.ignored() {
+		// fetch_ticket moved it in progress, and publish didn't run.
+		x.moveTicket(ctx, tracker.StageInReview)
+	}
 	x.r.Status = run.StatusSucceeded
 	x.r.CurrentStep = ""
 	if err := x.save(ctx); err != nil {
@@ -633,6 +637,15 @@ func (x *execution) skipReason(name string) string {
 	if slices.Contains(x.p.Settings.DisabledSteps, name) {
 		return "disabled"
 	}
+	if x.r.Request.Iteration && len(x.r.Feedback) == 0 && name != StepFetchTicket {
+		return "an iteration with no new comments"
+	}
+	if x.ignored() && slices.Index(Pipeline, name) > slices.Index(Pipeline, StepImplement) {
+		return "the new comments asked nothing of the agent"
+	}
+	if x.answered() && (name == StepOpenChangeRequest || name == StepDeploy) {
+		return "the agent only answered"
+	}
 	noEnv := x.p.Provisioner == nil
 	switch name {
 	case StepProvisionEnvironment:
@@ -649,6 +662,22 @@ func (x *execution) skipReason(name string) string {
 		}
 	}
 	return ""
+}
+
+// answered reports whether the agent only replied: it changed nothing, which
+// finalize_branch found, and answered the ticket (agent.Outcome.Reply). The
+// run then has no change request and nothing new to deploy.
+func (x *execution) answered() bool {
+	if x.r.Outcome == nil || strings.TrimSpace(x.r.Outcome.Reply) == "" || len(x.r.Commits) > 0 {
+		return false
+	}
+	return x.record(StepFinalizeBranch).Status == stepDone || x.r.CurrentStep == StepFinalizeBranch
+}
+
+// ignored reports whether the agent found nothing to do in an iteration's
+// feedback: the run ends after implement, quietly.
+func (x *execution) ignored() bool {
+	return x.r.Previous != "" && x.r.Outcome != nil && x.r.Outcome.Ignored
 }
 
 func (x *execution) gated(name string) bool {
