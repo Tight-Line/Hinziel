@@ -268,8 +268,10 @@ func resultMessage(p *Project, r *run.Run) core.Message {
 	msg := publishMessage(&shown)
 	if r.Outcome != nil && strings.TrimSpace(r.Outcome.Reply) != "" {
 		// A reply answers the people on the ticket; the summary is in the
-		// change request's description.
+		// change request's description. It speaks for itself: "ready for
+		// review" would be wrong for an answer.
 		msg.Body = strings.TrimSpace(r.Outcome.Reply) + "\n\n" + msg.Body
+		msg.Title = ""
 	} else if r.Outcome != nil && strings.TrimSpace(r.Outcome.Summary) != "" {
 		msg.Body = strings.TrimSpace(r.Outcome.Summary) + "\n\n" + msg.Body
 	}

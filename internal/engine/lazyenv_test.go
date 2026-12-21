@@ -118,3 +118,49 @@ func TestLazyEnvironmentForAChangeTheAgentDidntTry(t *testing.T) {
 		t.Fatalf("iteration: %s %s", r.Status, r.Error)
 	}
 }
+
+func TestStepsThatDoNothingAreNotAnnounced(t *testing.T) {
+	f := lazyFixture(t)
+	f.project.Notifiers = []Notifier{{On: notify.Progress, Notifier: f.notifier}}
+	f.agent.Func = func(ctx context.Context, task *agent.Task) (*agent.Outcome, error) {
+		commitAndPush(t, checkout(task, "api"), "export.go", "package main\n")
+		return &agent.Outcome{Summary: "Added CSV export."}, nil
+	}
+	if r, err := f.start(); err != nil || r.Status != run.StatusSucceeded {
+		t.Fatalf("%v %s %s", err, r.Status, r.Error)
+	}
+	announced := func() []string {
+		var out []string
+		for _, ev := range f.notifier.Events() {
+			if ev.Type == notify.EventRunStepStarted {
+				out = append(out, ev.Run.CurrentStep)
+			}
+		}
+		return out
+	}
+	// The first run made the environment at its deploy step: announced.
+	if got := strings.Join(announced(), " "); !strings.Contains(got, "deploy provision_environment") {
+		t.Errorf("first run announced: %s", got)
+	}
+	before := len(announced())
+
+	// A round in the same environment, where the agent deploys its change
+	// itself: reusing the environment, deploy_base and the final deploy say
+	// nothing.
+	f.tracker.AddComment("T-1", "pm", "And a header row.")
+	f.agent.Func = func(ctx context.Context, task *agent.Task) (*agent.Outcome, error) {
+		commitAndPush(t, checkout(task, "api"), "header.go", "package main\n")
+		if _, err := agentDeploy(ctx, task); err != nil {
+			t.Error(err)
+		}
+		return &agent.Outcome{Summary: "Added CSV export, with a header.", Reply: "Added the header."}, nil
+	}
+	if r := f.iterate(); r.Status != run.StatusSucceeded {
+		t.Fatalf("iteration: %s %s", r.Status, r.Error)
+	}
+	for _, step := range announced()[before:] {
+		if step == StepProvisionEnvironment || step == StepDeployBase || step == StepDeploy {
+			t.Errorf("announced %s, which did nothing", step)
+		}
+	}
+}

@@ -236,7 +236,7 @@ func TestFirstRunThatOnlyAnswersSucceedsAndIsFollowed(t *testing.T) {
 		}
 	}
 	got := f.tracker.Comments("T-1")
-	if len(got) != 1 || !strings.HasPrefix(got[0].Body, "The export is daily, at midnight.") || strings.Contains(got[0].Body, "Could you clarify") {
+	if len(got) != 1 || !strings.HasPrefix(got[0].Body, "The export is daily, at midnight.") || strings.Contains(got[0].Body, "Could you clarify") || got[0].Title != "" {
 		t.Fatalf("the ticket should get the answer: %+v", got)
 	}
 

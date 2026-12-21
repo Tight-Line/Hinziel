@@ -492,7 +492,9 @@ func (x *execution) pipeline(ctx context.Context) error {
 			return err
 		}
 		x.logf(name, "started")
-		x.emit(ctx, notify.EventRunStepStarted)
+		if !x.quiet(ctx, name) {
+			x.emit(ctx, notify.EventRunStepStarted)
+		}
 		err := x.attempt(ctx, name)
 		rec.Finished = x.e.opts.Now()
 		if err != nil {
@@ -680,16 +682,57 @@ func (x *execution) deferEnvironment() bool {
 	if !x.p.Settings.LazyEnvironment || x.r.Environment != nil || envUp(x.r) {
 		return false
 	}
+	live, err := x.earlierEnvironment()
+	return err == nil && !live // on an error, provision, as without the setting
+}
+
+// earlierEnvironment reports whether an earlier run of the ticket left an
+// environment that still exists, which provisioning will reuse.
+func (x *execution) earlierEnvironment() (bool, error) {
+	if envUp(x.r) {
+		return false, nil
+	}
 	runs, err := x.e.store.List(context.Background(), run.Filter{Factory: x.p.Name, Ticket: &x.r.Request.Ticket})
 	if err != nil {
-		return false // provision, as without the setting
+		return false, err
 	}
 	for _, s := range runs {
 		if s.ID != x.r.ID && s.Environment != nil && s.EnvironmentDestroyed.IsZero() {
-			return false
+			return true, nil
 		}
 	}
-	return true
+	return false, nil
+}
+
+// quiet reports whether a step that is about to start has nothing to
+// announce: provisioning that reuses the ticket's environment, or a deploy
+// with every deployer's commit already there. People following the ticket
+// hear about work that happens, not about steps that take a second.
+func (x *execution) quiet(ctx context.Context, name string) bool {
+	switch name {
+	case StepProvisionEnvironment:
+		live, err := x.earlierEnvironment()
+		return x.r.Environment == nil && err == nil && live
+	case StepDeployBase, StepDeploy:
+		if x.r.Environment == nil || len(x.p.Deployers) == 0 {
+			return false
+		}
+		for _, d := range x.p.Deployers {
+			prev := x.r.Deployments[d.Name]
+			if prev == nil {
+				return false
+			}
+			ws, err := x.repo(ctx, d.Repo)
+			if err != nil {
+				return false
+			}
+			if head, err := ws.Head(ctx); err != nil || head != prev.Commit {
+				return false
+			}
+		}
+		return true
+	}
+	return false
 }
 
 // ensureEnvironment provisions the run's environment if it has none yet,
