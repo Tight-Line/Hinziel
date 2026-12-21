@@ -60,9 +60,9 @@ who runs the AI and whose credentials it has.
 All three share the library below. How they might become a product (who
 each is for, where a hosted agent would live, a Salesforce package, and
 what's already on the market) is in [docs/product.md](docs/product.md). In
-short, the edge for Salesforce is the loop around a fresh copy of the
-client's org for every change, with a sandbox per change preferred and a
-rebuilt scratch org as the fallback.
+short: not for now. The market already has what we'd sell, and the niche
+left (an anonymized scratch org for clients without enough sandboxes) is
+small.
 
 ### The library
 

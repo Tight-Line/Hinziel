@@ -1,6 +1,9 @@
 # Turning Hinziel into a product: notes
 
-*As of 2026-12-21. These are notes for a decision, not a decision yet.*
+*As of 2026-12-21.* **Conclusion so far: no product for now.** The market
+already has what we'd sell, and the niche left to us is small and easy for
+Salesforce to close ([Conclusion](#conclusion-so-far)). Hinziel stays
+the open toolkit we deliver client work with.
 
 The [three ways to drive Hinziel](../README.md#three-ways-to-drive-it) suggest
 three audiences. This document covers:
@@ -9,7 +12,7 @@ three audiences. This document covers:
 - where a hosted agent would live;
 - how a Salesforce customer could "install it and log in";
 - what already exists on the market, and where they try changes;
-- where our edge is: a fresh copy of the org for every change;
+- whether we have an edge, and the conclusion;
 - whether Salesforce would allow it.
 
 It starts from Salesforce because that's where the first hosted-agent pilot
@@ -20,7 +23,7 @@ setup. Most of it applies to other platforms too.
 
 | Who | What they use | What they need from us |
 |---|---|---|
-| **People who drive Claude Code** (developers, consultants) | The toolkit: the library, the skill, the MCP server (M9) | Not the `sf` tools: Salesforce's own Claude Code plugin and DX MCP server already cover those ([below](#what-already-exists)). What they lack is [a fresh copy of the org for every change](#the-edge-a-fresh-copy-of-the-org-for-every-change), and the safe loop around it. |
+| **People who drive Claude Code** (developers, consultants) | The toolkit: the library, the skill, the MCP server (M9) | Not the `sf` tools: Salesforce's own Claude Code plugin and DX MCP server already cover those ([below](#what-already-exists)). What they might lack is [a fresh copy of the org for every change](#is-there-an-edge), and the safe loop around it. |
 | **People who use a chat AI but not agents** (Claude.ai, ChatGPT) | Planned: **an agent MCP**, remote and hosted by us | A place where long work runs. A chat client has no filesystem and no git, and can't wait 10+ minutes for a deploy. |
 | **People who only talk** (an admin who files tickets) | The hosted agent, on their tracker | Built: conversation on GitHub issues ([Iteration](../README.md#iteration)) |
 
@@ -170,7 +173,7 @@ Yes, under its conditions:
   Salesforce could do the same to outside agents working on orgs. Being a
   listed partner is the safer place to stand.
 
-## The edge: a fresh copy of the org for every change
+## Is there an edge?
 
 **Sandboxes aren't scarce.** On Salesforce's pricing page, Developer
 sandboxes are "included with CRM licenses". They hold 200 MB of data and
@@ -199,8 +202,8 @@ change:
 5. deletes the copy.
 
 All of it happens through a conversation, for admins who don't drive agents.
-Hinziel already does this with scratch orgs. Making the copy a Developer
-sandbox is the next step.
+Hinziel already does this with scratch orgs. But none of it is hard for a
+vendor that already has an agent and a sandbox pipeline to add.
 
 ### The copy: a ladder, sandbox first
 
@@ -214,8 +217,8 @@ This is the [ladder in 12.8](../README.md#128-an-independent-salesforce-consulta
 turned the other way up: start from a sandbox per change, and fall back to
 the rebuild only where a client can't give sandboxes.
 
-**Hinziel has no sandbox environment provider yet.** It's the obvious next
-component, and much less work than rebuilding orgs:
+**Hinziel has no sandbox environment provider.** If a client needs one,
+it's much less work than rebuilding orgs:
 - `sf org create sandbox` to create one, and delete it after the change;
 - Datadouble to load anonymized data into it;
 - the same agent, browser check and approval as now.
@@ -270,7 +273,7 @@ already does or is built for:
    Salesforce), and it can come with people behind it. Clientell's managed
    service suggests "AI plus people" sells.
 
-**A position to test:** a fresh copy of your org for every change, with
+**The position we considered:** a fresh copy of your org for every change, with
 realistic data and no real records in it, and an agent that makes and checks
 the change there before you approve it. It's aimed at organisations with
 sensitive data and no developer team, such as nonprofits,
@@ -278,11 +281,33 @@ healthcare-adjacent and public-sector organisations. It would be sold as a
 service with the agent doing most of the work, not as a self-serve app
 against Salesforce's free tools.
 
-In that picture:
+In that picture, which we're not pursuing for now
+([Conclusion](#conclusion-so-far)):
 - the **hosted agent** is the product;
 - the **agent MCP** and the **Salesforce package** are the ways in;
 - the **toolkit** stays free and open, as the way developers find Hinziel and
   come to trust it ([Open core](../README.md#open-core)).
+
+## Conclusion so far
+
+What's left to us is a small niche:
+- **clients without enough sandboxes**, who need an anonymized copy of their
+  org as a scratch org;
+- **who also have no developers,** and want changes made through a
+  conversation.
+
+We think that niche is small, and **Salesforce could close it** simply by
+giving out more sandboxes, which seems likely as AI agents spread. The rest
+of the loop (a fresh copy per change, anonymized data, the admin approves)
+is easy for Clientell, Gearset, Copado or Salesforce itself to add. We're
+also late: they were in this market before us.
+
+So, for now:
+- **Hinziel isn't a product.** It stays an open toolkit, and the way Tight
+  Line delivers its own client work, as with the first pilot.
+- **No package, listing or agent MCP** until a client asks for one.
+- **The sections above stay** as the record of what we found, in case the
+  market changes or a client wants it.
 
 ## Risks and costs
 
@@ -301,22 +326,15 @@ In that picture:
 
 ## Next steps
 
-1. **Build a sandbox environment provider** and time it on a real org: how
-   long a Developer sandbox takes to create, and whether deleting it frees
-   the licence at once.
-2. **Try the competition** on a practice org: Clientell and Agentforce Vibes.
-   How good are they really, and does either one make a fresh copy per
-   change or keep records out?
-3. **Read the official AgentExchange rules** on AI and externally hosted
-   services before planning a listing.
-4. **Build the agent MCP on the engine that already runs:** a conversation
-   tracker and OAuth. This tests the middle audience cheaply. An admin who
-   already uses a chat AI is the natural first user.
-5. **Then an unlisted Salesforce package:** the External Client App, the
-   Change Request object and the approve button.
-6. **A listing** after the security review, once a few customers use it.
-7. **Rebuild a second org as a scratch org** when a client without sandboxes
-   needs it, and time it: do the preparation rules carry over?
+1. **Finish the first pilot:** hand its hosted agent over to the client.
+2. **Watch the market,** and decide again if it changes: Salesforce's
+   sandbox allowances, Org Shape, and what Clientell, Gearset and Copado ship.
+3. **Only when a client needs them:**
+   - a sandbox environment provider;
+   - rebuilding a second org as a scratch org, timed, to see whether the
+     preparation rules carry over;
+   - trying Clientell and Agentforce Vibes hands-on, if we're choosing a
+     tool for a client.
 
 ## Sources
 
