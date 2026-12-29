@@ -9,6 +9,9 @@ request into <target branch>.
 What a change must pass, how the app is deployed, and how a preview
 differs: `ENVIRONMENT.md`.
 How the factory was installed and why: `SETUP.md`.
+Each change also updates the page about its area in <`docs/processes/`>,
+which the agent reads before its next change there. Review it with the code:
+a wrong reason there misleads every later run.
 
 ## Running it
 

@@ -80,7 +80,13 @@ the person enjoyed. Keep to them.
    factory repository (`SETUP.md`, `ENVIRONMENT.md`), not only into this
    conversation. A new
    session must be able to pick up from those files alone.
-10. **Fix Hinziel, not just the factory.** When a run fails because of
+10. **Build factories that document what they change.** The factory's agent
+   knows only what's written down, so each run should leave behind a page
+   in plain English that explains the intent of its change, and the next
+   run should start by reading it. Recommend this to every team, and say
+   why: it's what makes the project easier for the agent to work in over
+   time (`references/documentation.md`).
+11. **Fix Hinziel, not just the factory.** When a run fails because of
    Hinziel itself (a component's check that should have caught it, a
    missing feature), say so, and fix it upstream or record it as an issue.
    The factory should never carry a workaround silently.
@@ -150,7 +156,13 @@ questions; follow `references/done.md` for the checks and
    the chosen preview yet. Tell the person plainly that today the factory
    asks the agent to run the checks and report them, but doesn't yet
    refuse to call a change ready when one fails.
-8. **Write it down and have it reviewed.** `ENVIRONMENT.md`: the checks,
+8. **Agree what each change leaves written down.** Find what the team
+   documents today and whether it says why, not only what. Recommend that
+   every change updates a plain-English page about its area in the same
+   MR, and agree where the pages live and who reviews them
+   (`references/documentation.md`).
+9. **Write it down and have it reviewed.** `ENVIRONMENT.md`: the checks,
+   the documentation,
    the preview and why, the details for that shape, the deployment it
    rests on, and what's still unknown. Ask the person to review it before you plan the
    factory.
@@ -231,7 +243,8 @@ real, and knows everything they'll be asked for.
    `.env.example` and deploy scripts, and the human actions in
    `ENVIRONMENT.md`.
 7. **Confirm the plan** in one message: components, the sandbox and where
-   the factory runs, the checks and who runs each, what a preview is and
+   the factory runs, the checks and who runs each, the documentation each
+   change leaves behind, what a preview is and
    what it gives up (from `ENVIRONMENT.md`), how runs start, who's notified, what you'll need from them,
    what runs will cost (a droplet per ticket, say, or nothing on their
    staging), and what you'll create or change where. Then ask: shall I
@@ -250,7 +263,8 @@ Write `SETUP.md` before asking, so the person can review it as a file.
    team's own deploy scripts, in their order. Put every check the agent
    runs into the factory's `Instructions`: the exact command, where it
    runs (checkout or preview), how long it takes, and what to do about a
-   known flaky one.
+   known flaky one. Add the documentation the team agreed to as well
+   (`references/documentation.md` has wording to start from).
 2. **Write the env file** with a placeholder and a comment for every value.
 3. **Collect credentials one at a time** with the loop in
    `references/credentials.md`. Verify each before the next. Then run the
@@ -264,7 +278,8 @@ Write `SETUP.md` before asking, so the person can review it as a file.
 5. **Prove the whole flow** with a real ticket: `references/first-run.md`.
    Watch it, report each step to the person as it finishes, and fix what
    fails. Check that the agent ran every check `ENVIRONMENT.md` gives it
-   and reported the result, and that CI ran on its MR as on a developer's.
+   and reported the result, that CI ran on its MR as on a developer's, and
+   that the MR has the page explaining the change.
    The first run is the last probe: expect it to find what nobody
    mentioned. Each problem is the factory's, Hinziel's, or something
    about the team's process that wasn't written down; record the last
@@ -298,6 +313,9 @@ without its source means the source must be rewritten; a binary's strings
 
 - `references/done.md`: finding every check a change must pass, and how
   the factory makes each one happen.
+- `references/documentation.md`: why every run should document the intent
+  of its change, what to agree with the team, and the instructions for the
+  agent.
 - `references/preview.md`: how changes get tried today, learning how the
   app is deployed, finding what isn't written down, deciding what a
   preview is, the details of each shape, checking it's faithful.

@@ -74,6 +74,10 @@ When the run succeeds, check with the person:
   MR. A required check that failed while the run still finished
   "ready for review" is expected today (nothing enforces checks yet), so
   say it to the person rather than letting it pass unnoticed;
+- the documentation: the MR updates the page for the area, and the page
+  gives the reasons, correctly, rather than describing the diff. Have the
+  person read it: they know the intent, and the next run will rely on it
+  (`references/documentation.md`);
 - the ticket: moved to the in-progress stage, comment with the MR and the
   preview;
 - what the agent couldn't test, as it says in the MR (BlankTracker's

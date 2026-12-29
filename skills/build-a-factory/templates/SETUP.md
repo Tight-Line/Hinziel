@@ -23,6 +23,7 @@ recorded with the reason and who made them.
 - [ ] Friction categories gone through (see `ENVIRONMENT.md`)
 - [ ] What a preview is, decided
 - [ ] What a delivered change is: every check, and who runs it
+- [ ] What each change leaves written down, and where
 - [ ] `ENVIRONMENT.md` reviewed by <person>
 
 ## Phase 2: plan the factory
@@ -35,6 +36,7 @@ recorded with the reason and who made them.
 ## Phase 3: build and prove
 
 - [ ] Factory written, builds
+- [ ] Documentation: the agent's instructions ask for it, and `CLAUDE.md` / `AGENTS.md` says which page to read when
 - [ ] Env file written: `~/.config/hinziel/<factory>.env`
 - [ ] Credentials, each verified:
   - [ ] <component>: <what> (<verified facts: owner, scopes, expiry>)

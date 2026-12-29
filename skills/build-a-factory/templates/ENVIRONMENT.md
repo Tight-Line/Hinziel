@@ -23,6 +23,15 @@ Decided with <person>. See the skill's `references/done.md`.
 - **Can't run yet, and what it would take:** <…>
 - **Must never run against a preview:** <checks with side effects, and how they're switched off>
 
+## What each change leaves written down
+
+Decided with <person>. See the skill's `references/documentation.md`.
+
+- **Pages:** <`docs/processes/<area>.md` in the app's repository, one per area>
+- **Found through:** <a table in `CLAUDE.md` / `AGENTS.md`: which page to read for which area>
+- **Needs no page:** <typos, dependency updates, …>
+- **Reviewed by:** <who checks that the reasons are right>
+
 ## A preview
 
 Decided with <person>.

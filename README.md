@@ -444,6 +444,35 @@ it's the `notify.Progress` set); a notifier subscribed to every event doesn't
 get it. Routed to `notify/ticket`, it follows the run on its ticket, one
 comment per step.
 
+### Documentation every run leaves behind
+
+A factory's agent starts every ticket knowing only what's written down. The
+code says what the app does, but rarely why: which rule is a decision and
+which an accident, what was tried and turned down, what was left out on
+purpose. So we recommend that every factory treats documentation as part of
+its output. A change is finished when a page in plain English, in the same
+MR, explains the intent behind it.
+
+That makes a virtuous cycle:
+
+1. The agent reads the page for the area before it changes it.
+2. The ticket and its comments say what people want and why.
+3. The agent writes that intent into the page, with the change.
+4. People review both, and correct the page where it got the intent wrong.
+5. The next run starts from a better page.
+
+The aim is a project that gets easier for an agent to work in with every
+ticket, and for people too. Without the pages, the reasons stay in closed
+tickets that no later run reads.
+
+It needs no component. The app's repository holds the pages, its `CLAUDE.md`
+or `AGENTS.md` says which one to read for which area, and the factory's
+`Instructions` ask the agent to keep them up to date. The build-a-factory
+skill sets this up with the team
+([`references/documentation.md`](./skills/build-a-factory/references/documentation.md)).
+Like the team's checks, it's asked of the agent and not enforced: a
+reviewer has to notice a missing page.
+
 ### Human actions
 
 Some environments can't be finished by software. An app's previews may need
@@ -1202,6 +1231,10 @@ and works in two phases.
 
    Secrets go into that file, never into the chat. The skill only reads the
    file into a command's environment.
+
+   The plan also says where the
+   [documentation every run leaves behind](#documentation-every-run-leaves-behind)
+   goes.
 
 ### Phase 2: build and prove
 
