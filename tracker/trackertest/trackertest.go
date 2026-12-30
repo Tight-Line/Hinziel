@@ -24,6 +24,7 @@ type Fake struct {
 	comments map[string][]core.Message
 	stages   map[string]tracker.Stage
 	links    map[string][]core.Link
+	set      map[string]int    // ticket and key -> index in comments
 	files    map[string]string // attachment ID -> content
 	fetches  int
 
@@ -37,6 +38,7 @@ var (
 
 	_ tracker.AttachmentFetcher = (*Fake)(nil)
 	_ tracker.DoneChecker       = (*Fake)(nil)
+	_ tracker.CommentSetter     = (*Fake)(nil)
 )
 
 // NewFake returns a tracker holding tickets, keyed by Ref.ID (set from Key if empty).
@@ -46,6 +48,7 @@ func NewFake(tickets ...tracker.Ticket) *Fake {
 		comments: map[string][]core.Message{},
 		stages:   map[string]tracker.Stage{},
 		links:    map[string][]core.Link{},
+		set:      map[string]int{},
 		files:    map[string]string{},
 	}
 	for _, t := range tickets {
@@ -84,6 +87,21 @@ func (f *Fake) Comment(_ context.Context, id string, msg core.Message) error {
 	t := f.tickets[id]
 	t.Comments = append(t.Comments, tracker.Comment{Author: "hinziel", Body: msg.Body, At: time.Now(), Mine: true})
 	return nil
+}
+
+func (f *Fake) SetComment(ctx context.Context, id, key string, msg core.Message) error {
+	f.mu.Lock()
+	i, ok := f.set[id+"/"+key]
+	if ok {
+		f.comments[id][i] = msg
+	} else {
+		f.set[id+"/"+key] = len(f.comments[id])
+	}
+	f.mu.Unlock()
+	if ok {
+		return nil
+	}
+	return f.Comment(ctx, id, msg)
 }
 
 func (f *Fake) MoveTo(_ context.Context, id string, stage tracker.Stage) error {
@@ -209,6 +227,27 @@ func Run(t *testing.T, tr tracker.Tracker, ticketID string) {
 			t.Fatal(err)
 		}
 	})
+	if s, ok := tr.(tracker.CommentSetter); ok {
+		t.Run("SetCommentReplaces", func(t *testing.T) {
+			count := func() int {
+				tk, err := tr.Fetch(ctx, ticketID)
+				if err != nil {
+					t.Fatal(err)
+				}
+				return len(tk.Comments)
+			}
+			key := fmt.Sprintf("conformance-%d", time.Now().UnixNano())
+			before := count()
+			for _, body := range []string{"Working.", "Done."} {
+				if err := s.SetComment(ctx, ticketID, key, core.Message{Body: body}); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if got := count(); got != before+1 {
+				t.Errorf("setting a comment twice added %d comments, want 1", got-before)
+			}
+		})
+	}
 	if l, ok := tr.(tracker.Linker); ok {
 		t.Run("AddLinkIsIdempotent", func(t *testing.T) {
 			link := core.Link{Title: "Hinziel conformance", URL: "https://example.com/hinziel-conformance"}

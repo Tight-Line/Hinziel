@@ -52,8 +52,11 @@ type Snapshot struct {
 	Ticket      *tracker.Ticket `json:"ticket,omitempty"`
 	// Previous is the ticket's earlier run this one iterates on, when people
 	// commented on the ticket after that run finished (agent.Task.Previous).
-	Previous ID     `json:"previous,omitempty"`
-	Branch   string `json:"branch,omitempty"` // same name in every repo
+	Previous ID `json:"previous,omitempty"`
+	// AnsweredAt is when the run last continued after waiting for an answer
+	// (needs_input); zero if it never asked.
+	AnsweredAt time.Time `json:"answered_at,omitzero"`
+	Branch     string    `json:"branch,omitempty"` // same name in every repo
 	// ChangeRequests has one entry per repo the run changed, keyed by repo name.
 	// Repos without changes get no change request.
 	ChangeRequests map[string]*forge.ChangeRequest `json:"change_requests,omitempty"`
@@ -119,6 +122,9 @@ type StepRecord struct {
 	Started  time.Time `json:"started"`
 	Finished time.Time `json:"finished"`
 	Error    string    `json:"error,omitempty"`
+	// Quiet steps found their work already done, such as provisioning that
+	// reuses the ticket's environment, and weren't announced.
+	Quiet bool `json:"quiet,omitempty"`
 }
 
 // Store persists runs. v1: one JSON file per run under $XDG_STATE_HOME/hinziel.

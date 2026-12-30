@@ -16,6 +16,7 @@ import (
 	"github.com/Tight-Line/hinziel/core"
 	"github.com/Tight-Line/hinziel/deploy"
 	"github.com/Tight-Line/hinziel/env"
+	"github.com/Tight-Line/hinziel/notify"
 )
 
 // The agent's `deploy` and `retrieve` commands reach the executing engine
@@ -136,7 +137,7 @@ func (x *execution) agentDeploy(ctx context.Context) ([]string, error) {
 		if err := x.ensureEnvironment(ctx, false); err != nil {
 			return nil, err
 		}
-		return x.deployWaiting(ctx)
+		return x.announcedDeploy(ctx)
 	}
 	for _, d := range x.retrievers() {
 		ws, err := x.repo(ctx, d.Repo)
@@ -153,6 +154,18 @@ func (x *execution) agentDeploy(ctx context.Context) ([]string, error) {
 			return nil, fmt.Errorf("the environment has changes not in git (repo %s); review, commit and push them first", d.Repo)
 		}
 	}
+	return x.announcedDeploy(ctx)
+}
+
+// announcedDeploy is deployWaiting, with notifiers told that it's going on.
+func (x *execution) announcedDeploy(ctx context.Context) ([]string, error) {
+	x.activity = &notify.Activity{Name: notify.ActivityDeploy, Started: x.e.opts.Now()}
+	x.emit(ctx, notify.EventRunActivity)
+	defer func() {
+		x.activity = nil
+		// The agent may have gone, and ctx with it.
+		x.emit(context.WithoutCancel(ctx), notify.EventRunActivity)
+	}()
 	return x.deployWaiting(ctx)
 }
 

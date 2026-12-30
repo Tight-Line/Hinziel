@@ -18,6 +18,15 @@ type Tracker interface {
 
 // Optional capabilities.
 
+// CommentSetter keeps a comment that changes, such as notify/progress's.
+type CommentSetter interface {
+	// SetComment posts msg on the ticket, or puts it in place of what an
+	// earlier call with the same key posted there, by another process too.
+	// Trackers don't notify people of the change. A key has only letters,
+	// digits and dashes.
+	SetComment(ctx context.Context, id, key string, msg core.Message) error
+}
+
 type StageMover interface {
 	MoveTo(ctx context.Context, id string, stage Stage) error // no-op if stage unmapped
 }

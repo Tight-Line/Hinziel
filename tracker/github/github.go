@@ -11,8 +11,8 @@
 // It implements StageMover (puts the label named for the stage on the issue,
 // and takes the other stages' labels off; with a Project, it also moves the
 // issue to the stage's column on that board) and DoneChecker (the issue is
-// closed or deleted, or has StageDone's label), and ImagePoster with a
-// ScreenshotsBranch. There is no Linker: the pull
+// closed or deleted, or has StageDone's label), CommentSetter, and
+// ImagePoster with a ScreenshotsBranch. There is no Linker: the pull
 // request's description links the issue, and GitHub shows that on the issue.
 //
 // # Credentials
@@ -77,6 +77,9 @@ type Tracker struct {
 	api  *apiclient.Client
 	gql  *apiclient.Client // the GraphQL API, for Project
 
+	setMu sync.Mutex
+	set   map[string]int64 // SetComment's comments, by issue and key
+
 	boardMu  sync.Mutex
 	boardIDs *board // Project's IDs, once looked up
 }
@@ -87,7 +90,9 @@ var (
 	_ tracker.DoneChecker = (*Tracker)(nil)
 	_ tracker.Lister      = (*Tracker)(nil)
 	_ tracker.ImagePoster = (*Tracker)(nil)
-	_ core.Checker        = (*Tracker)(nil)
+
+	_ tracker.CommentSetter = (*Tracker)(nil)
+	_ core.Checker          = (*Tracker)(nil)
 )
 
 // New returns a GitHub tracker.
@@ -250,13 +255,84 @@ func (t *Tracker) Comment(ctx context.Context, id string, msg core.Message) erro
 	if err != nil {
 		return err
 	}
+	_, err = t.post(ctx, n, commentBody(msg, "\n\n"+Signature))
+	return err
+}
+
+// commentBody is msg, cut to leave room for ending within GitHub's limit.
+func commentBody(msg core.Message, ending string) string {
 	text := msg.Markdown()
-	if room := maxComment - utf8.RuneCountInString("\n\n"+Signature); utf8.RuneCountInString(text) > room {
+	if room := maxComment - utf8.RuneCountInString(ending); utf8.RuneCountInString(text) > room {
 		const cut = "\n\n…(truncated)"
 		text = string([]rune(text)[:room-utf8.RuneCountInString(cut)]) + cut
 	}
-	text += "\n\n" + Signature
-	return t.api.Do(ctx, http.MethodPost, t.repoPath()+"/issues/"+n+"/comments", nil, map[string]string{"body": text}, nil)
+	return text + ending
+}
+
+func (t *Tracker) post(ctx context.Context, n, body string) (int64, error) {
+	var c comment
+	err := t.api.Do(ctx, http.MethodPost, t.repoPath()+"/issues/"+n+"/comments", nil, map[string]string{"body": body}, &c)
+	return c.ID, err
+}
+
+// SetComment finds its comment by a marker with the key, hidden in front of
+// the Signature, so it needs nothing stored. A comment that someone deleted
+// stays deleted.
+func (t *Tracker) SetComment(ctx context.Context, id, key string, msg core.Message) error {
+	n, err := t.number(id)
+	if err != nil {
+		return err
+	}
+	ending := "\n\n<!-- hinziel:" + key + " -->\n" + Signature
+	body := commentBody(msg, ending)
+
+	t.setMu.Lock()
+	defer t.setMu.Unlock()
+	cached := n + "/" + key
+	cid, ok := t.set[cached]
+	if !ok {
+		if cid, err = t.findComment(ctx, n, ending); err != nil {
+			return err
+		}
+	}
+	if cid == 0 {
+		cid, err = t.post(ctx, n, body)
+	} else {
+		path := t.repoPath() + "/issues/comments/" + strconv.FormatInt(cid, 10)
+		err = t.api.Do(ctx, http.MethodPatch, path, nil, map[string]string{"body": body}, nil)
+		if apiclient.IsStatus(err, http.StatusNotFound, http.StatusGone) {
+			err = nil
+		}
+	}
+	if err != nil {
+		return fmt.Errorf("comment on #%s: %w", n, err)
+	}
+	if t.set == nil {
+		t.set = map[string]int64{}
+	}
+	t.set[cached] = cid
+	return nil
+}
+
+// findComment returns the ID of the issue's comment with that ending, or 0.
+func (t *Tracker) findComment(ctx context.Context, n, ending string) (int64, error) {
+	for page := 1; ; page++ {
+		var cs []comment
+		q := url.Values{"per_page": {"100"}, "page": {strconv.Itoa(page)}}
+		if err := t.api.Do(ctx, http.MethodGet, t.repoPath()+"/issues/"+n+"/comments", q, nil, &cs); err != nil {
+			return 0, fmt.Errorf("comments on #%s: %w", n, err)
+		}
+		for _, c := range cs {
+			// GitHub may change line endings.
+			body := strings.ReplaceAll(c.Body, "\r\n", "\n")
+			if strings.HasSuffix(strings.TrimSpace(body), strings.TrimSpace(ending)) {
+				return c.ID, nil
+			}
+		}
+		if len(cs) < 100 {
+			return 0, nil
+		}
+	}
 }
 
 // MoveTo puts the stage's label on the issue and takes off the labels of

@@ -447,7 +447,8 @@ Notifications are **events**, not a step. The engine emits `run.started`,
 progress is `run.step_started`, once per step that runs (about ten a run, so
 it's the `notify.Progress` set); a notifier subscribed to every event doesn't
 get it. Routed to `notify/ticket`, it follows the run on its ticket, one
-comment per step.
+comment per step. `notify/progress` does it in a single comment instead, which
+it edits as the run goes on, every minute while a stage lasts.
 
 ### Documentation every run leaves behind
 
@@ -856,7 +857,11 @@ These rules keep the interfaces from fighting each other:
   when one doesn't match. A factory never creates lists, labels or statuses.
 - **Notify.** `notify/ticket` turns events into comments on the run's ticket,
   through the factory's tracker. This way "tell the tester on the Trello card"
-  uses the same routing as "tell the dev channel on Slack".
+  uses the same routing as "tell the dev channel on Slack". `notify/progress`
+  keeps one comment there up to date with the stages the run has reached, in the
+  factory's words, on trackers that can edit a comment
+  (`tracker.CommentSetter`; `tracker/github` so far). Nobody is notified of an
+  edit, so questions, results and failures stay comments of their own.
 - **Triggers belong to a factory.** Each trigger gets a `Dispatcher` scoped to
   its factory, and `daemon` mounts its HTTP handlers under
   `/triggers/<factory>/<trigger>/`. Besides starting runs, a trigger can ask

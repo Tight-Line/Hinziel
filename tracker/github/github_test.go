@@ -3,6 +3,7 @@ package github
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -52,7 +53,7 @@ func newFakeGitHub() *fakeGitHub {
 	}
 	for i := range 150 {
 		f.comments[1] = append(f.comments[1], map[string]any{
-			"user": map[string]any{"login": "ana"}, "body": "comment " + strconv.Itoa(i), "created_at": "2026-10-20T10:00:00Z",
+			"id": i + 1, "user": map[string]any{"login": "ana"}, "body": "comment " + strconv.Itoa(i), "created_at": "2026-10-20T10:00:00Z",
 		})
 	}
 	return f
@@ -95,6 +96,17 @@ func (f *fakeGitHub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			out = append(out, map[string]any{"name": l})
 		}
 		send(page(out))
+	case strings.HasPrefix(path, repo+"/issues/comments/") && r.Method == "PATCH":
+		for _, cs := range f.comments {
+			for _, c := range cs {
+				if fmt.Sprint(c["id"]) == strings.TrimPrefix(path, repo+"/issues/comments/") {
+					c["body"] = body["body"]
+					send(c)
+					return
+				}
+			}
+		}
+		http.Error(w, `{"message":"Not Found"}`, http.StatusNotFound)
 	case strings.HasPrefix(path, repo+"/issues/"):
 		rest := strings.SplitN(strings.TrimPrefix(path, repo+"/issues/"), "/", 3)
 		n, _ := strconv.Atoi(rest[0])
@@ -109,8 +121,9 @@ func (f *fakeGitHub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		case len(rest) == 2 && rest[1] == "comments" && r.Method == "GET":
 			send(page(f.comments[n]))
 		case len(rest) == 2 && rest[1] == "comments" && r.Method == "POST":
-			f.comments[n] = append(f.comments[n], map[string]any{"user": map[string]any{"login": "hinziel"}, "body": body["body"]})
-			send(map[string]any{})
+			c := map[string]any{"id": 1000*n + len(f.comments[n]), "user": map[string]any{"login": "hinziel"}, "body": body["body"]}
+			f.comments[n] = append(f.comments[n], c)
+			send(c)
 		case len(rest) == 2 && rest[1] == "labels" && r.Method == "POST":
 			for _, l := range body["labels"].([]any) {
 				is["labels"] = append(is["labels"].([]any), map[string]any{"name": l})
@@ -411,4 +424,43 @@ func TestIntegration(t *testing.T) {
 	}
 	tr := New(Options{Repo: os.Getenv("GITHUB_TEST_REPO"), Token: os.Getenv("GITHUB_TOKEN"), BaseURL: os.Getenv("GITHUB_API_URL")})
 	trackertest.Run(t, tr, os.Getenv("GITHUB_TEST_ISSUE"))
+}
+
+func TestSetCommentAfterARestart(t *testing.T) {
+	fake := newFakeGitHub()
+	srv := httptest.NewServer(fake)
+	defer srv.Close()
+	opts := Options{Repo: "acme/app", Token: "ghp-test", BaseURL: srv.URL}
+	ctx := context.Background()
+	set := func(tr *Tracker, key, body string) {
+		t.Helper()
+		if err := tr.SetComment(ctx, "1", key, core.Message{Body: body}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	first := New(opts)
+	set(first, "r1", "Working.")
+	set(first, "r1-2", "Another.")
+	// A new process finds the comment, on the issue's second page.
+	set(New(opts), "r1", "Done.")
+
+	got := fake.comments[1][150:]
+	if len(got) != 2 {
+		t.Fatalf("%d comments, want 2: %v", len(got), got)
+	}
+	if body := got[0]["body"].(string); !strings.HasPrefix(body, "Done.") || !strings.HasSuffix(body, Signature) {
+		t.Errorf("first comment: %q", body)
+	}
+	if body := got[1]["body"].(string); !strings.HasPrefix(body, "Another.") {
+		t.Errorf("another key's comment changed: %q", body)
+	}
+
+	// Someone deletes it: it isn't posted again.
+	fake.mu.Lock()
+	fake.comments[1] = fake.comments[1][:150]
+	fake.mu.Unlock()
+	set(first, "r1", "Done.")
+	if n := len(fake.comments[1]); n != 150 {
+		t.Errorf("a deleted comment came back: %d comments", n)
+	}
 }

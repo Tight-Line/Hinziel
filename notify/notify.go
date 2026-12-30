@@ -4,6 +4,7 @@ package notify
 
 import (
 	"context"
+	"time"
 
 	"github.com/Tight-Line/hinziel/core"
 	"github.com/Tight-Line/hinziel/env"
@@ -27,9 +28,14 @@ const (
 	EventRunActionRequired   EventType = "run.action_required" // one per human action; Event.Action says which
 	EventRunWaiting          EventType = "run.waiting"         // a step started waiting on something new
 	// EventRunStepStarted: a step of the pipeline started (Run.CurrentStep
-	// says which); not for skipped steps. Only notifiers that list it in
-	// their events get it, see Progress.
+	// says which); not for skipped steps. When the agent asks for an
+	// environment halfway through a step (Factory.LazyEnvironment), that
+	// step is announced again once it goes on. Only notifiers that list it
+	// in their events get it, see Progress.
 	EventRunStepStarted EventType = "run.step_started"
+	// EventRunActivity: the agent started or finished something slow within
+	// its step (Event.Activity). Only notifiers that list it get it.
+	EventRunActivity EventType = "run.activity"
 	// EventEnvironmentDestroyed: a ticket's environment was torn down. Event.Run
 	// is the ticket's latest run, with EnvironmentDestroyed set.
 	EventEnvironmentDestroyed EventType = "environment.destroyed"
@@ -45,9 +51,22 @@ var (
 	Progress = []EventType{EventRunStepStarted}
 )
 
+// ActivityDeploy is the agent deploying its change to try it.
+const ActivityDeploy = "deploy"
+
+// Activity is something slow the agent is doing within a step.
+type Activity struct {
+	Name    string    `json:"name"` // such as ActivityDeploy
+	Started time.Time `json:"started"`
+}
+
 type Event struct {
 	Type    EventType    `json:"type"`
 	Run     run.Snapshot `json:"run"`              // structured data for plugins that want it
 	Message core.Message `json:"message"`          // engine-rendered default text
 	Action  *env.Action  `json:"action,omitempty"` // for run.action_required
+	// Steps are the run's steps so far, in the pipeline's order.
+	Steps []run.StepRecord `json:"steps,omitempty"`
+	// Activity is what the agent is busy with, nil if nothing in particular.
+	Activity *Activity `json:"activity,omitempty"`
 }

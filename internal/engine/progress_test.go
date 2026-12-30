@@ -8,8 +8,10 @@ import (
 	"testing"
 
 	"github.com/Tight-Line/hinziel/agent"
+	"github.com/Tight-Line/hinziel/core"
 	"github.com/Tight-Line/hinziel/notify"
 	"github.com/Tight-Line/hinziel/notify/notifytest"
+	"github.com/Tight-Line/hinziel/notify/progress"
 	"github.com/Tight-Line/hinziel/run"
 )
 
@@ -97,5 +99,57 @@ func TestAResumedStepIsAnnouncedAgain(t *testing.T) {
 	after := startedSteps(progress)[before:]
 	if len(after) == 0 || after[0] != StepProvisionEnvironment {
 		t.Errorf("after resume announced %v, want it to start again at %s", after, StepProvisionEnvironment)
+	}
+}
+
+// The comment on the ticket that follows a run through a question, its
+// answer and an environment the agent asks for.
+func TestProgressCommentOverARun(t *testing.T) {
+	f := lazyFixture(t)
+	f.project.Notifiers = []Notifier{{On: progress.Events, Notifier: progress.New(f.tracker, progress.Options{
+		Lines: []progress.Line{
+			{Step: StepPrepareWorkspace, Text: "code"},
+			{Step: StepImplement, Text: "read", WithEnvironment: "change"},
+			{Step: StepProvisionEnvironment, Text: "environment"},
+			{Step: StepDeployBase, Text: "base"},
+		},
+		Working: "working", Asked: "asked", Done: "done",
+	})}}
+	f.agent.Func = func(ctx context.Context, task *agent.Task) (*agent.Outcome, error) {
+		return nil, &core.NeedsInputError{Question: "Which columns?"}
+	}
+	r, err := f.start()
+	if err != nil || r.Status != run.StatusNeedsInput {
+		t.Fatalf("%v %s %s", err, r.Status, r.Error)
+	}
+
+	f.tracker.AddComment("T-1", "pm", "All of them.")
+	var during string
+	f.agent.Func = func(ctx context.Context, task *agent.Task) (*agent.Outcome, error) {
+		if _, err := Call(ctx, envVar(task, "HINZIEL_SOCKET"), "environment"); err != nil {
+			t.Error(err)
+		}
+		cs := f.tracker.Comments("T-1")
+		during = cs[len(cs)-1].Body
+		commitAndPush(t, checkout(task, "api"), "export.go", "package main\n")
+		return &agent.Outcome{Summary: "Added CSV export."}, nil
+	}
+	if err := f.eng.Resume(f.ctx, r.ID); err != nil {
+		t.Fatal(err)
+	}
+
+	if want := "working\n\n- ✅ read\n- ✅ environment\n- ✅ base\n- ⏳ change"; during != want {
+		t.Errorf("while the agent works:\n%s\nwant:\n%s", during, want)
+	}
+	// Its first comment, the question, its second comment, the result.
+	got := f.tracker.Comments("T-1")
+	if len(got) != 4 {
+		t.Fatalf("%d comments, want 4: %+v", len(got), got)
+	}
+	if want := "asked\n\n- ✅ code\n- ⏸️ read"; got[0].Body != want {
+		t.Errorf("first comment:\n%s\nwant:\n%s", got[0].Body, want)
+	}
+	if want := "done\n\n- ✅ read\n- ✅ environment\n- ✅ base\n- ✅ change"; got[2].Body != want {
+		t.Errorf("second comment:\n%s\nwant:\n%s", got[2].Body, want)
 	}
 }

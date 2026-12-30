@@ -373,10 +373,14 @@ func (e *Engine) prepare(ctx context.Context, id run.ID, change func(*run.Run) e
 	if err != nil {
 		return err
 	}
+	asked := r.Status == run.StatusNeedsInput
 	if err := change(r); err != nil {
 		return err
 	}
 	r.UpdatedAt = e.opts.Now()
+	if asked && r.Status == run.StatusRunning {
+		r.AnsweredAt = r.UpdatedAt
+	}
 	return e.store.Save(ctx, r)
 }
 
@@ -411,6 +415,8 @@ type execution struct {
 	p   *Project
 	r   *run.Run
 	log *os.File
+
+	activity *notify.Activity // what the agent is busy with, for notifiers
 
 	repos map[string]*workspace.Repo
 
@@ -487,12 +493,13 @@ func (x *execution) pipeline(ctx context.Context) error {
 
 		rec.Status, rec.Error = stepRunning, ""
 		rec.Started = x.e.opts.Now()
+		rec.Quiet = x.quiet(ctx, name)
 		x.r.CurrentStep = name
 		if err := x.save(ctx); err != nil {
 			return err
 		}
 		x.logf(name, "started")
-		if !x.quiet(ctx, name) {
+		if !rec.Quiet {
 			x.emit(ctx, notify.EventRunStepStarted)
 		}
 		err := x.attempt(ctx, name)
@@ -738,7 +745,8 @@ func (x *execution) quiet(ctx context.Context, name string) bool {
 // ensureEnvironment provisions the run's environment if it has none yet,
 // and with base deploys the current checkouts to it: what deploy_base would
 // have done. The steps are recorded and announced as if the pipeline had
-// run them, then the run goes back to the step it was in.
+// run them, then the run goes back to the step it was in, which is announced
+// again.
 func (x *execution) ensureEnvironment(ctx context.Context, base bool) error {
 	if x.r.Environment != nil {
 		return nil
@@ -748,10 +756,13 @@ func (x *execution) ensureEnvironment(ctx context.Context, base bool) error {
 		steps = append(steps, StepDeployBase)
 	}
 	current := x.r.CurrentStep
-	defer func() { x.r.CurrentStep = current }()
+	defer func() {
+		x.r.CurrentStep = current
+		x.emit(ctx, notify.EventRunStepStarted)
+	}()
 	for _, name := range steps {
 		rec := x.record(name)
-		rec.Status, rec.Error, rec.Started = stepRunning, "", x.e.opts.Now()
+		rec.Status, rec.Error, rec.Started, rec.Quiet = stepRunning, "", x.e.opts.Now(), false
 		x.r.CurrentStep = name
 		if err := x.save(ctx); err != nil {
 			return err
@@ -815,8 +826,9 @@ func (x *execution) emitEvent(ctx context.Context, ev *notify.Event) {
 	if envUp(x.r) {
 		return
 	}
+	ev.Steps, ev.Activity = slices.Clone(x.r.Steps), x.activity
 	for _, n := range x.p.Notifiers {
-		if len(n.On) == 0 && slices.Contains(notify.Progress, ev.Type) {
+		if len(n.On) == 0 && (slices.Contains(notify.Progress, ev.Type) || ev.Type == notify.EventRunActivity) {
 			continue
 		}
 		if len(n.On) > 0 && !slices.Contains(n.On, ev.Type) {

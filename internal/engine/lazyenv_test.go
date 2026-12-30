@@ -43,7 +43,7 @@ func TestLazyEnvironmentIsNotMadeForAnAnswer(t *testing.T) {
 
 func TestLazyEnvironmentOnRequest(t *testing.T) {
 	f := lazyFixture(t)
-	f.project.Notifiers = []Notifier{{On: notify.Progress, Notifier: f.notifier}}
+	f.project.Notifiers = []Notifier{{On: append([]notify.EventType{notify.EventRunActivity}, notify.Progress...), Notifier: f.notifier}}
 	f.agent.Func = func(ctx context.Context, task *agent.Task) (*agent.Outcome, error) {
 		out, err := Call(ctx, envVar(task, "HINZIEL_SOCKET"), "environment")
 		if err != nil || !strings.Contains(out, "created") || !strings.Contains(out, "https://hz-shop-t-1-api.preview.test") {
@@ -76,12 +76,19 @@ func TestLazyEnvironmentOnRequest(t *testing.T) {
 		t.Errorf("current step %q, environment %+v", r.CurrentStep, r.Environment)
 	}
 	var started []string
+	var deploying []*notify.Activity
 	for _, ev := range f.notifier.Events() {
+		if ev.Type == notify.EventRunActivity {
+			deploying = append(deploying, ev.Activity)
+		}
 		if ev.Type == notify.EventRunStepStarted {
 			started = append(started, ev.Run.CurrentStep)
 		}
 	}
-	if !strings.Contains(strings.Join(started, " "), "implement provision_environment deploy_base") {
+	if len(deploying) != 2 || deploying[0] == nil || deploying[0].Name != notify.ActivityDeploy || deploying[1] != nil {
+		t.Errorf("the agent's deploy was announced as %v, want its start and its end", deploying)
+	}
+	if !strings.Contains(strings.Join(started, " "), "implement provision_environment deploy_base implement") {
 		t.Errorf("steps announced: %v", started)
 	}
 }
