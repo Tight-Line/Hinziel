@@ -20,7 +20,8 @@ import (
 // about to deploy, and skips the deploy to a new org when they're the same.
 
 // Fingerprint identifies what Deploy would deploy from a checkout: the
-// project as prepared, and BeforeDeploy. It's the value for
+// project as prepared, and BeforeDeploy. The admin's access isn't in it: that
+// takes seconds, so Deploy deploys it to every org. It's the value for
 // Options.SnapshotProject when a snapshot is made of an org this checkout was
 // deployed to.
 func (o *Org) Fingerprint(workdir string) (string, error) {
@@ -38,9 +39,6 @@ func (o *Org) Fingerprint(workdir string) (string, error) {
 	}
 	defer os.RemoveAll(tmp)
 	if err := p.write(tmp); err != nil {
-		return "", err
-	}
-	if _, err := p.writeAdminAccess(tmp); err != nil {
 		return "", err
 	}
 	return o.fingerprint(tmp)
@@ -72,7 +70,7 @@ func (o *Org) fingerprint(from string) (string, error) {
 			return nil
 		})
 	}
-	for _, d := range append([]string{"sfdx-project.json", ".forceignore", adminAccessDir}, pkgDirs...) {
+	for _, d := range append([]string{"sfdx-project.json", ".forceignore"}, pkgDirs...) {
 		root := filepath.Join(from, filepath.FromSlash(d))
 		if _, err := os.Stat(root); errors.Is(err, fs.ErrNotExist) && !slices.Contains(pkgDirs, d) {
 			continue

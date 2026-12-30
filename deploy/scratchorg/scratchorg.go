@@ -438,8 +438,13 @@ func (o *Org) Deploy(ctx context.Context, e *env.Environment, src *deploy.Source
 	if skip {
 		info["skipped"] = "the snapshot already has this project"
 		shared = o.sharedProfilesID()
-	} else if err := o.deployProject(ctx, e, user, from, pkgDirs, adminAccess); err != nil {
+	} else if err := o.deployProject(ctx, e, user, from, pkgDirs); err != nil {
 		return nil, err
+	}
+	if adminAccess {
+		if err := o.sf(ctx, from, nil, "project", "deploy", "start", "--target-org", user, "--metadata-dir", adminAccessDir, "--wait", o.waitMinutes()); err != nil {
+			return nil, fmt.Errorf("giving the admin of %s its record types, custom fields, apps and tabs: %w", e.Name, err)
+		}
 	}
 	if err := o.assignPermissionSets(ctx, user); err != nil {
 		return nil, err
@@ -474,9 +479,9 @@ func (o *Org) Deploy(ctx context.Context, e *env.Environment, src *deploy.Source
 	}, nil
 }
 
-// deployProject deploys BeforeDeploy if that's still to be done, the project
-// in from, and the admin's access.
-func (o *Org) deployProject(ctx context.Context, e *env.Environment, user, from string, pkgDirs []string, adminAccess bool) error {
+// deployProject deploys BeforeDeploy if that's still to be done, and the
+// project in from.
+func (o *Org) deployProject(ctx context.Context, e *env.Environment, user, from string, pkgDirs []string) error {
 	if e.State[stateBefore] != "done" {
 		for i, d := range o.opts.BeforeDeploy {
 			// Deleting what's already gone is a warning, which sf fails a
@@ -492,11 +497,6 @@ func (o *Org) deployProject(ctx context.Context, e *env.Environment, user, from 
 	}
 	if err := o.sf(ctx, from, nil, args...); err != nil {
 		return fmt.Errorf("deploying to %s: %w", e.Name, err)
-	}
-	if adminAccess {
-		if err := o.sf(ctx, from, nil, "project", "deploy", "start", "--target-org", user, "--metadata-dir", adminAccessDir, "--wait", o.waitMinutes()); err != nil {
-			return fmt.Errorf("giving the admin of %s its record types and custom fields: %w", e.Name, err)
-		}
 	}
 	return nil
 }

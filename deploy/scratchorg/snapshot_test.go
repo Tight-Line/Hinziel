@@ -44,8 +44,8 @@ func TestDeploySkipsWhatTheSnapshotHas(t *testing.T) {
 	f, e, src, log := snapshotFixture(t)
 	dir := filepath.Join(src.Workdir, "sf", defaultDir)
 	dep := f.deploy(e, src)
-	if n := f.projectDeploys(); n != 0 {
-		t.Errorf("%d deploys of a project the snapshot has", n)
+	if n := f.projectDeploys(); n != 1 || !strings.Contains(f.calls("project deploy start")[0], adminAccessDir) {
+		t.Errorf("%d deploys of a project the snapshot has, want only the admin's access", n)
 	}
 	if dep.Info["skipped"] == "" || dep.Commit != src.Commit || !strings.Contains(log.String(), "nothing to deploy") {
 		t.Errorf("deployment %+v, log %s", dep, log)
@@ -66,8 +66,8 @@ func TestDeploySkipsWhatTheSnapshotHas(t *testing.T) {
 		t.Fatal(err)
 	}
 	f.deploy(e, src)
-	if n := f.projectDeploys(); n != 2 { // the project and the admin's access
-		t.Errorf("%d deploys the second time, want 2", n)
+	if n := f.projectDeploys(); n != 3 { // and the project and the admin's access
+		t.Errorf("%d deploys after the second time, want 3", n)
 	}
 }
 
@@ -131,9 +131,6 @@ func TestDeployDeploysWhatTheSnapshotLacks(t *testing.T) {
 	for name, change := range map[string]func(*fixture, *env.Environment, *deploy.Source){
 		"changed project": func(_ *fixture, _ *env.Environment, src *deploy.Source) {
 			writeProject(t, filepath.Join(src.Workdir, "sf"), map[string]string{"classes/New.cls": "class New {}", "classes/New.cls-meta.xml": meta("ApexClass", "<status>Active</status>")})
-		},
-		"changed admin access": func(_ *fixture, _ *env.Environment, src *deploy.Source) {
-			writeProject(t, filepath.Join(src.Workdir, "sf"), map[string]string{"profiles/Admin.profile-meta.xml": meta("Profile", "<custom>false</custom>")})
 		},
 		"BeforeDeploy": func(f *fixture, _ *env.Environment, _ *deploy.Source) {
 			d := t.TempDir()

@@ -360,7 +360,7 @@ const adminAccessDir = "hinziel-admin-access"
 // writeAdminAccess writes the part of the admin profile the org's own user
 // needs into dst, and reports whether there is any. Standard profiles are
 // left out, and without it that user, whom Setup loads data as, can't use the
-// project's record types or see most of its custom fields.
+// project's record types, see most of its custom fields, or open its apps.
 func (p *plan) writeAdminAccess(dst string) (bool, error) {
 	i := slices.IndexFunc(p.files, func(f string) bool {
 		_, left := p.leftOut[f]
@@ -377,7 +377,7 @@ func (p *plan) writeAdminAccess(dst string) (bool, error) {
 	deployed := map[string]bool{}
 	for _, f := range p.files {
 		if _, left := p.leftOut[f]; !left {
-			if c := componentOf(f); c.kind == "field" || c.kind == "recordType" {
+			if c := componentOf(f); slices.Contains([]string{"field", "recordType", "app", "tab"}, c.kind) {
 				deployed[c.kind+"/"+c.name] = true
 			}
 		}
@@ -390,10 +390,18 @@ func (p *plan) writeAdminAccess(dst string) (bool, error) {
 			kind = "field"
 		case "recordTypeVisibilities":
 			kind = "recordType"
+		case "applicationVisibilities":
+			kind = "app"
+		case "tabVisibilities":
+			kind = "tab"
 		default:
 			continue
 		}
-		name := unescape(e.child(kind))
+		child := kind
+		if kind == "app" {
+			child = "application"
+		}
+		name := unescape(e.child(child))
 		_, part, _ := strings.Cut(name, ".")
 		if kind == "field" && !strings.HasSuffix(part, "__c") {
 			continue

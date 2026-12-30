@@ -2185,8 +2185,8 @@ SnapshotProject: "3f1c09aa52be7d10", // scratchorg.New(opts).Fingerprint(checkou
 ```
 
 - **Only an identical project is skipped,** and only in an org nothing was
-  deployed to yet. The fingerprint covers the project as `Prepare` leaves it,
-  the admin's access and `BeforeDeploy`. If anything differs, all of it is
+  deployed to yet. The fingerprint covers the project as `Prepare` leaves it
+  and `BeforeDeploy`. The admin's access takes seconds and is always deployed. If anything differs, all of it is
   deployed as always, and the log gives both fingerprints.
 - **The snapshot and its fingerprint change together.** Make the snapshot of
   an org this checkout was deployed to, then set both. Hinziel can't check
@@ -2237,8 +2237,8 @@ Prepare: &scratchorg.PrepareOptions{
   (`Log`, by default standard error), and all files in `report.txt` with
   `Dir`. `scratchorg.Prepare(dir, dst, opts)` makes the copy without an org.
 - **The admin's access** is a second, small deploy: standard profiles are
-  left out, so the org's own user gets the admin profile's record types and
-  custom field access separately, before `Setup` loads data.
+  left out, so the org's own user gets the admin profile's record types,
+  custom field access, apps and tabs separately, before `Setup` loads data.
 - **`Retrieve` works in the checkout, never in the copy.** What the copy left
   out goes back to what it was, whatever the scratch org returns for it; if
   the org's version differed, the log says so. A file the copy changed gets

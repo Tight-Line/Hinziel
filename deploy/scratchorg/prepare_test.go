@@ -253,6 +253,10 @@ func app(name string, isDefault, visible bool) string {
 	return "<applicationVisibilities>\n        <application>" + name + "</application>\n        <default>" + b[isDefault] + "</default>\n        <visible>" + b[visible] + "</visible>\n    </applicationVisibilities>"
 }
 
+func tab(name string) string {
+	return "<tabVisibilities>\n        <tab>" + name + "</tab>\n        <visibility>DefaultOn</visibility>\n    </tabVisibilities>"
+}
+
 func fieldAccess(field string) string {
 	return "<fieldPermissions>\n        <editable>true</editable>\n        <field>" + field + "</field>\n        <readable>true</readable>\n    </fieldPermissions>"
 }
@@ -419,14 +423,18 @@ func TestPrepareAdminAccess(t *testing.T) {
 	files := map[string]string{
 		"profiles/Admin.profile-meta.xml": meta("Profile", "<custom>false</custom>",
 			fieldAccess("Case.Tier__c"), fieldAccess("Case.Gone__c"), fieldAccess("Case.pkg__Score__c"), fieldAccess("Case.Origin"),
-			layoutOf("Case-Case Layout"), recordType("Case.Repair"), recordType("Idea.InternalIdeasIdeaRecordType")),
+			layoutOf("Case-Case Layout"), recordType("Case.Repair"), recordType("Idea.InternalIdeasIdeaRecordType"),
+			app("Shop_Floor", false, true), app("Gone", false, true), tab("Part__c"), tab("Gone__c"), tab("standard-Case")),
+		"applications/Shop_Floor.app-meta.xml":                                     meta("CustomApplication", "<label>Shop Floor</label>"),
+		"tabs/Part__c.tab-meta.xml":                                                meta("CustomTab", "<customObject>true</customObject>"),
 		"objects/Case/fields/Tier__c.field-meta.xml":                               field,
 		"objects/Case/fields/Origin.field-meta.xml":                                field,
 		"objects/Case/recordTypes/Repair.recordType-meta.xml":                      field,
 		"objects/Idea/recordTypes/InternalIdeasIdeaRecordType.recordType-meta.xml": field,
 	}
 	out, _ := runPrepare(t, files, PrepareOptions{})
-	want := meta("Profile", "<custom>false</custom>", fieldAccess("Case.Tier__c"), fieldAccess("Case.pkg__Score__c"), recordType("Case.Repair"))
+	want := meta("Profile", "<custom>false</custom>", fieldAccess("Case.Tier__c"), fieldAccess("Case.pkg__Score__c"), recordType("Case.Repair"),
+		app("Shop_Floor", false, true), tab("Part__c"))
 	if got := out[adminAccessDir+"/profiles/Admin.profile"]; got != want {
 		t.Errorf("got\n%s\nwant\n%s", got, want)
 	}
