@@ -341,12 +341,12 @@ func (c *cli) logs(ctx context.Context, args []string) error {
 
 // agentCommand is `deploy`, `retrieve` or `environment`, run by the agent
 // inside a run.
-func agentCommand(ctx context.Context, out io.Writer, command string) error {
+func agentCommand(ctx context.Context, out io.Writer, command string, words ...string) error {
 	socket := os.Getenv("HINZIEL_SOCKET")
 	if socket == "" {
 		return fmt.Errorf("%s only works inside a run, where Hinziel sets HINZIEL_SOCKET", command)
 	}
-	output, err := engine.Call(ctx, socket, command)
+	output, err := engine.Call(ctx, socket, command, words...)
 	if output != "" {
 		fmt.Fprintln(out, output)
 	}

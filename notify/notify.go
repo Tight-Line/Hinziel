@@ -4,7 +4,6 @@ package notify
 
 import (
 	"context"
-	"time"
 
 	"github.com/Tight-Line/hinziel/core"
 	"github.com/Tight-Line/hinziel/env"
@@ -33,8 +32,8 @@ const (
 	// step is announced again once it goes on. Only notifiers that list it
 	// in their events get it, see Progress.
 	EventRunStepStarted EventType = "run.step_started"
-	// EventRunActivity: the agent started or finished something slow within
-	// its step (Event.Activity). Only notifiers that list it get it.
+	// EventRunActivity: the agent started or finished something within its
+	// step (Event.Activities). Only notifiers that list it get it.
 	EventRunActivity EventType = "run.activity"
 	// EventEnvironmentDestroyed: a ticket's environment was torn down. Event.Run
 	// is the ticket's latest run, with EnvironmentDestroyed set.
@@ -51,15 +50,6 @@ var (
 	Progress = []EventType{EventRunStepStarted}
 )
 
-// ActivityDeploy is the agent deploying its change to try it.
-const ActivityDeploy = "deploy"
-
-// Activity is something slow the agent is doing within a step.
-type Activity struct {
-	Name    string    `json:"name"` // such as ActivityDeploy
-	Started time.Time `json:"started"`
-}
-
 type Event struct {
 	Type    EventType    `json:"type"`
 	Run     run.Snapshot `json:"run"`              // structured data for plugins that want it
@@ -67,6 +57,6 @@ type Event struct {
 	Action  *env.Action  `json:"action,omitempty"` // for run.action_required
 	// Steps are the run's steps so far, in the pipeline's order.
 	Steps []run.StepRecord `json:"steps,omitempty"`
-	// Activity is what the agent is busy with, nil if nothing in particular.
-	Activity *Activity `json:"activity,omitempty"`
+	// Activities are what the agent did so far, oldest first.
+	Activities []run.Activity `json:"activities,omitempty"`
 }

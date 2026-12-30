@@ -1,6 +1,7 @@
 // Package progress is a notify.Notifier that shows what a run is doing in
 // one comment on its ticket, edited as the run goes on: a line for each
-// stage it has reached, the last one in progress. It says only what has
+// stage it has reached and for what the agent says it's doing, the last one in
+// progress. It says only what has
 // started, never what's to come, because a run finds out on the way what it
 // needs: a question gets no environment, for example.
 //
@@ -13,8 +14,8 @@
 // to each other, so it gets a comment only once it does something other than
 // its Minor lines.
 //
-// The line in progress says for how long, brought up to date every minute, so
-// a slow stage doesn't look stuck.
+// Lines say how many minutes they took. The one in progress is brought up to
+// date every minute, so a slow stage doesn't look stuck.
 //
 // Subscribe it to Events.
 //
@@ -53,9 +54,13 @@ type Line struct {
 	// through a step, which then shows as two lines, before and after. ""
 	// = the step has one line, after the environment's.
 	WithEnvironment string
-	// Activities replaces the text while the agent is busy with one, such
-	// as notify.ActivityDeploy.
+	// Activities, for the agent's step, is the text for each kind of
+	// activity, such as run.ActivityDeploy. They get lines of their own, as
+	// does what the agent says it's doing. nil = none of them show.
 	Activities map[string]string
+	// FailedActivities replaces an activity's text once it has failed, which
+	// is part of the work: the agent sees why and tries again.
+	FailedActivities map[string]string
 	// Minor lines alone aren't worth a comment in a follow-up round.
 	Minor bool
 }
@@ -77,6 +82,9 @@ type Notifier struct {
 	mu    sync.Mutex
 	clock map[run.ID]context.CancelFunc // stops the run's updates
 }
+
+// maxLines is how many lines the comment has room for; the oldest go first.
+const maxLines = 20
 
 // maxClock ends the updates of a step that never says it's over.
 const maxClock = 6 * time.Hour
@@ -110,6 +118,7 @@ const (
 	statusRunning = "running"
 	statusDone    = "done"
 	statusFailed  = "failed"
+	statusRetried = "retried" // an activity that failed; the agent goes on
 )
 
 type entry struct {
@@ -117,6 +126,7 @@ type entry struct {
 	text   string
 	status string
 	at     time.Time // orders the lines
+	end    time.Time // zero while it goes on, or when it doesn't matter
 }
 
 // Notify brings the run's comment up to date, and keeps the time in it so
@@ -180,6 +190,10 @@ func (n *Notifier) update(ctx context.Context, ev *notify.Event) error {
 	}
 	var b strings.Builder
 	b.WriteString(head + "\n")
+	if more := len(entries) - maxLines; more > 0 {
+		fmt.Fprintf(&b, "\n- … %d earlier steps", more)
+		entries = entries[more:]
+	}
 	for _, e := range entries {
 		icon := "✅"
 		switch {
@@ -189,9 +203,15 @@ func (n *Notifier) update(ctx context.Context, ev *notify.Event) error {
 			icon = current // the step that asked
 		case e.status == statusFailed:
 			icon = "❌"
+		case e.status == statusRetried:
+			icon = "⚠️"
 		}
 		b.WriteString("\n- " + icon + " " + e.text)
-		if m := int(n.now().Sub(e.at).Minutes()); e.status == statusRunning && m > 0 {
+		end := e.end
+		if e.status == statusRunning {
+			end = n.now()
+		}
+		if m := int(end.Sub(e.at).Minutes()); m > 0 {
 			fmt.Fprintf(&b, " · %d min", m)
 		}
 	}
@@ -222,36 +242,83 @@ func (n *Notifier) entries(ev *notify.Event) []entry {
 			continue
 		}
 		l := n.opts.Lines[i]
-		e := entry{line: l, text: l.Text, status: s.Status, at: s.Started}
 		running := s.Status == statusRunning
+		e := entry{line: l, text: l.Text, status: s.Status, at: s.Started}
+		if !running {
+			e.end = s.Finished
+		}
+		general := false // e says only that the step goes on
 		switch {
-		case made.IsZero() || s.Name == provision || !running && made.After(s.Finished):
+		case made.IsZero() || s.Name == provision || !running && !made.Before(s.Finished):
 			// It did without an environment.
 		case !made.After(s.Started):
 			e.text = cmp.Or(l.WithEnvironment, l.Text)
+			general = l.WithEnvironment != ""
 		default:
 			// The environment was made halfway through this step.
 			if l.WithEnvironment != "" {
-				out = append(out, entry{line: l, text: l.Text, status: statusDone, at: s.Started})
-				e.text = l.WithEnvironment
+				out = append(out, entry{line: l, text: l.Text, status: statusDone, at: s.Started, end: made})
+				e.text, general = l.WithEnvironment, true
 			}
 			if running && ev.Run.CurrentStep != s.Name {
 				continue // it goes on once the environment is there
 			}
 			for _, in := range ev.Steps {
-				if ran(in) && in.Started.After(s.Started) && (running || !in.Finished.After(s.Finished)) && in.Finished.After(e.at) {
+				if ran(in) && in.Started.After(s.Started) && (running || in.Started.Before(s.Finished) && !in.Finished.After(s.Finished)) && in.Finished.After(e.at) {
 					e.at = in.Finished
 				}
 			}
 		}
-		if a := ev.Activity; a != nil && running && l.Activities[a.Name] != "" {
-			e.text = l.Activities[a.Name]
-			if a.Started.After(e.at) {
-				e.at = a.Started
+		if l.Activities == nil {
+			out = append(out, e)
+			continue
+		}
+
+		// What the agent did says more than the step's own line, which is
+		// left for when it isn't doing anything in particular.
+		var last *run.Activity
+		for i := range ev.Activities {
+			a := &ev.Activities[i]
+			if a.Started.Before(ev.Run.AnsweredAt) {
+				continue
 			}
+			if line, ok := n.activity(l, a); ok {
+				out = append(out, line)
+				if !a.Started.Before(e.at) {
+					last = a
+				}
+			}
+		}
+		if last != nil {
+			if !general {
+				first := e
+				first.status, first.end = statusDone, time.Time{}
+				out = append(out, first)
+			}
+			if s.Status == statusDone || last.Finished.IsZero() {
+				continue
+			}
+			e.at = last.Finished
 		}
 		out = append(out, e)
 	}
 	slices.SortStableFunc(out, func(a, b entry) int { return a.at.Compare(b.at) })
 	return out
+}
+
+// activity is the line for a; false if l has no words for it.
+func (n *Notifier) activity(l Line, a *run.Activity) (entry, bool) {
+	e := entry{line: Line{Minor: a.Name == ""}, text: a.Text, status: statusDone, at: a.Started, end: a.Finished}
+	if a.Name != "" {
+		e.text = l.Activities[a.Name]
+		if a.Failed {
+			e.text = cmp.Or(l.FailedActivities[a.Name], e.text)
+		}
+	}
+	if a.Finished.IsZero() {
+		e.status = statusRunning
+	} else if a.Failed {
+		e.status = statusRetried
+	}
+	return e, e.text != ""
 }

@@ -54,8 +54,8 @@ func Run(ctx context.Context, args []string, out io.Writer, factories ...Factory
 	// The agent runs these inside a run, with only the environment the
 	// factory gives it: they talk to the run's engine over its socket and
 	// need none of the factory's own variables.
-	if len(args) > 0 && slices.Contains([]string{"deploy", "retrieve", "environment", "browser-login"}, args[0]) {
-		return agentCommand(ctx, out, args[0])
+	if len(args) > 0 && slices.Contains([]string{"deploy", "retrieve", "environment", "browser-login", "progress"}, args[0]) {
+		return agentCommand(ctx, out, args[0], args[1:]...)
 	}
 	if err := missingEnvError(); err != nil {
 		return err
@@ -193,6 +193,7 @@ Used by the agent inside a run (found via $HINZIEL_SOCKET):
   retrieve                       pull environment changes into the working tree
   environment                    create the environment if there's none yet, and print its addresses
   browser-login                  print a link that opens the environment logged in, for the agent's browser
+  progress <text>                tell the people who follow the ticket what the agent is doing
 `, bin)
 }
 

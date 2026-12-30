@@ -93,6 +93,21 @@ type Run struct {
 	// passes or asks again.
 	Answers map[string]Answer `json:"answers,omitempty"`
 	Steps   []StepRecord      `json:"steps"`
+	// Activities are what the agent did while it worked, oldest first.
+	Activities []Activity `json:"activities,omitempty"`
+}
+
+// ActivityDeploy is the agent deploying its change to try it.
+const ActivityDeploy = "deploy"
+
+// Activity is a stretch of the agent's work: a deploy, or whatever the agent
+// says it's doing, until it does something else.
+type Activity struct {
+	Name     string    `json:"name,omitempty"` // such as ActivityDeploy; "" = Text says it
+	Text     string    `json:"text,omitempty"` // the agent's words, one line
+	Started  time.Time `json:"started"`
+	Finished time.Time `json:"finished,omitzero"` // zero while it goes on
+	Failed   bool      `json:"failed,omitempty"`
 }
 
 // Action is a human action of the run's environment (env.Action), with its progress.

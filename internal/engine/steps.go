@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 
 	"github.com/Tight-Line/hinziel/agent"
@@ -468,6 +469,8 @@ func (x *execution) implement(ctx context.Context) error {
 	if err := os.MkdirAll(x.agentDir(), 0o700); err != nil {
 		return err
 	}
+	// What an interrupted agent was doing isn't going on any more.
+	x.r.Activities = slices.DeleteFunc(x.r.Activities, func(a run.Activity) bool { return a.Finished.IsZero() })
 	srv, err := x.serveSocket(ctx)
 	if err != nil {
 		return err
@@ -509,6 +512,7 @@ func (x *execution) implement(ctx context.Context) error {
 
 	out, err := x.p.Agent.Implement(ctx, task)
 	srv.close() // wait for in-flight deploys before touching run state
+	x.endActivity(false)
 	if sb != nil {
 		if err := sb.Stop(ctx); err != nil {
 			x.logf(StepImplement, "%v", err)

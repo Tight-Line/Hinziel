@@ -90,6 +90,9 @@ func prompt(p *Project, r *run.Run, task *agent.Task) string {
 	if _, ok := p.Provisioner.(env.Opener); ok && agent.UsesBrowser(p.Agent) {
 		b.WriteString("- To look at your environment in your browser, run `$HINZIEL_BIN browser-login` once you have one. It prints a link that opens the environment logged in; get a new one each time. Whoever has the link is logged in, so never put it in a commit, a comment, your summary or a screenshot.\n")
 	}
+	if slices.ContainsFunc(p.Notifiers, func(n Notifier) bool { return slices.Contains(n.On, notify.EventRunActivity) }) {
+		b.WriteString("- People follow your work on the ticket and see nothing else of it while you work. Whenever you start on something new or find a problem, run `$HINZIEL_BIN progress \"<one short line>\"`, so they never look at the same line for more than a few minutes while you're busy. Say what you're doing, or what you found and what you'll do about it, in words for the ticket's author: no file names, commands or other names from the code, and nothing confidential. For example: \"Trying the new form with an invented customer\", or \"Found a problem: the new form can't be saved. Fixing it\". Creating the environment and deploying show by themselves.\n")
+	}
 	if task.Previous == nil {
 		b.WriteString("- If the ticket only asks a question (how something works, why it behaves as it does), answer it as your reply and change nothing.\n")
 	}

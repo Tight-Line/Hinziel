@@ -153,3 +153,50 @@ func TestProgressCommentOverARun(t *testing.T) {
 		t.Errorf("second comment:\n%s\nwant:\n%s", got[2].Body, want)
 	}
 }
+
+// What the agent says and deploys stays in the comment, a refused deploy too.
+func TestAgentsProgressInTheComment(t *testing.T) {
+	f := lazyFixture(t)
+	f.project.Notifiers = []Notifier{{On: progress.Events, Notifier: progress.New(f.tracker, progress.Options{
+		Lines: []progress.Line{{Step: StepImplement, Text: "read", WithEnvironment: "change",
+			Activities:       map[string]string{run.ActivityDeploy: "install"},
+			FailedActivities: map[string]string{run.ActivityDeploy: "refused"}}},
+		Working: "working", Done: "done",
+	})}}
+	f.agent.Func = func(ctx context.Context, task *agent.Task) (*agent.Outcome, error) {
+		if !strings.Contains(task.Prompt, "$HINZIEL_BIN progress") {
+			t.Errorf("the agent isn't told how to say what it's doing:\n%s", task.Prompt)
+		}
+		socket := envVar(task, "HINZIEL_SOCKET")
+		say := func(words ...string) {
+			t.Helper()
+			if _, err := Call(ctx, socket, "progress", words...); err != nil {
+				t.Error(err)
+			}
+		}
+		if _, err := Call(ctx, socket, "progress", " <> "); err == nil {
+			t.Error("progress with nothing to say must fail")
+		}
+		say("Comparing", "the reports")
+		commitAndPush(t, checkout(task, "api"), "export.go", "package main\n")
+		f.apiDep.DeployErrs = []error{errors.New("invalid column")}
+		if _, err := agentDeploy(ctx, task); err == nil || !strings.Contains(err.Error(), "invalid column") {
+			t.Errorf("the refused deploy: %v", err)
+		}
+		say("Trying it <!-- x -->\nwith @someone " + strings.Repeat("a", 200))
+		if _, err := agentDeploy(ctx, task); err != nil {
+			t.Error(err)
+		}
+		return &agent.Outcome{Summary: "Added CSV export."}, nil
+	}
+	r, err := f.start()
+	if err != nil || r.Status != run.StatusSucceeded {
+		t.Fatalf("%v %s %s", err, r.Status, r.Error)
+	}
+	note := "Trying it !-- x -- with someone "
+	note += strings.Repeat("a", maxProgress-1-len(note)) + "…"
+	want := "done\n\n- ✅ read\n- ✅ Comparing the reports\n- ⚠️ refused\n- ✅ " + note + "\n- ✅ install"
+	if got := f.tracker.Comments("T-1")[0].Body; got != want {
+		t.Errorf("comment:\n%s\nwant:\n%s", got, want)
+	}
+}

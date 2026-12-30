@@ -76,16 +76,16 @@ func TestLazyEnvironmentOnRequest(t *testing.T) {
 		t.Errorf("current step %q, environment %+v", r.CurrentStep, r.Environment)
 	}
 	var started []string
-	var deploying []*notify.Activity
+	var deploying []run.Activity
 	for _, ev := range f.notifier.Events() {
 		if ev.Type == notify.EventRunActivity {
-			deploying = append(deploying, ev.Activity)
+			deploying = append(deploying, ev.Activities[len(ev.Activities)-1])
 		}
 		if ev.Type == notify.EventRunStepStarted {
 			started = append(started, ev.Run.CurrentStep)
 		}
 	}
-	if len(deploying) != 2 || deploying[0] == nil || deploying[0].Name != notify.ActivityDeploy || deploying[1] != nil {
+	if len(deploying) != 2 || deploying[0].Name != run.ActivityDeploy || !deploying[0].Finished.IsZero() || deploying[1].Finished.IsZero() || deploying[1].Failed {
 		t.Errorf("the agent's deploy was announced as %v, want its start and its end", deploying)
 	}
 	if !strings.Contains(strings.Join(started, " "), "implement provision_environment deploy_base implement") {

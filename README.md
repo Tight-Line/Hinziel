@@ -413,6 +413,10 @@ the run in `HINZIEL_RUN_ID` and the engine's socket in `HINZIEL_SOCKET`:
 - **`$HINZIEL_BIN browser-login`** prints a link that opens the environment
   logged in, for [the agent's browser](#the-agents-browser), where the
   provisioner can make one (`env.Opener`).
+- **`$HINZIEL_BIN progress "<text>"`** says in one line what the agent is
+  doing, for the people who follow the ticket. The engine keeps these and the
+  agent's deploys as the run's activities, and announces them as
+  `run.activity`. The agent is told about it only if a notifier wants them.
 
 These commands send their request to the running engine, which listens only
 while `implement` runs. They don't call the components themselves, so the
@@ -448,7 +452,8 @@ progress is `run.step_started`, once per step that runs (about ten a run, so
 it's the `notify.Progress` set); a notifier subscribed to every event doesn't
 get it. Routed to `notify/ticket`, it follows the run on its ticket, one
 comment per step. `notify/progress` does it in a single comment instead, which
-it edits as the run goes on, every minute while a stage lasts.
+it edits as the run goes on, every minute while a stage lasts, with what the
+agent says it's doing.
 
 ### Documentation every run leaves behind
 
@@ -1408,6 +1413,7 @@ $HINZIEL_BIN deploy                    # deploy every repo's pushed HEAD to the 
 $HINZIEL_BIN retrieve                  # pull environment changes into the working tree
 $HINZIEL_BIN environment               # create the environment if there's none yet, and print its addresses
 $HINZIEL_BIN browser-login             # print a link that opens the environment logged in
+$HINZIEL_BIN progress "<text>"         # say what the agent is doing, for people on the ticket
 ```
 
 `--factory` is only needed when the binary holds more than one factory.

@@ -416,8 +416,6 @@ type execution struct {
 	r   *run.Run
 	log *os.File
 
-	activity *notify.Activity // what the agent is busy with, for notifiers
-
 	repos map[string]*workspace.Repo
 
 	// socketMu serialises requests from the agent's deploy/retrieve commands.
@@ -755,6 +753,7 @@ func (x *execution) ensureEnvironment(ctx context.Context, base bool) error {
 	if base && len(x.p.Deployers) > 0 {
 		steps = append(steps, StepDeployBase)
 	}
+	x.endActivity(false)
 	current := x.r.CurrentStep
 	defer func() {
 		x.r.CurrentStep = current
@@ -826,7 +825,7 @@ func (x *execution) emitEvent(ctx context.Context, ev *notify.Event) {
 	if envUp(x.r) {
 		return
 	}
-	ev.Steps, ev.Activity = slices.Clone(x.r.Steps), x.activity
+	ev.Steps, ev.Activities = slices.Clone(x.r.Steps), slices.Clone(x.r.Activities)
 	for _, n := range x.p.Notifiers {
 		if len(n.On) == 0 && (slices.Contains(notify.Progress, ev.Type) || ev.Type == notify.EventRunActivity) {
 			continue
