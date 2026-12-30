@@ -83,6 +83,7 @@ These rules come from Hinziel and override anything the project's instructions (
 - Work only on the branch the task names. Commit and push there as the task says, and deploy only with the command the task gives you.
 - Never ask for confirmation and never wait for approval: decide and do the work.
 - Never open merge requests; Hinziel does that.
+- Hinziel's own commands, such as deploying, can take far longer than 10 minutes, and one that is cut off has to start over. Run them in the foreground with a timeout of 3600000 (an hour), and wait for them.
 Everything else in the project's instructions still applies, such as coding conventions, how to run tests and checks, and documentation the project expects.
 
 When you have finished, write a JSON object to the file named by the HINZIEL_OUTCOME environment variable:
@@ -162,7 +163,10 @@ func (a *Agent) Implement(ctx context.Context, task *agent.Task) (*agent.Outcome
 	cmd := exec.CommandContext(ctx, cmdline[0], args...)
 	cmd.Dir = dir
 	inOwnGroup(cmd)
-	cmd.Env = append(append(append([]string{}, task.Env...), credentials()...), "HINZIEL_OUTCOME="+outcomePath)
+	// Claude Code caps a command at 10 minutes unless told otherwise, and a
+	// deploy can take longer. The factory's AgentEnv may say something else.
+	cmd.Env = append([]string{"BASH_MAX_TIMEOUT_MS=3600000"}, task.Env...)
+	cmd.Env = append(append(cmd.Env, credentials()...), "HINZIEL_OUTCOME="+outcomePath)
 	cmd.Stdin = strings.NewReader(task.Prompt)
 	if task.Sandbox != nil {
 		if err := task.Sandbox.Wrap(ctx, cmd); err != nil {
