@@ -8,11 +8,11 @@
 //
 //	func main() {
 //		hinziel.Main(hinziel.Factory{
-//			Name:    "blanktracker",
-//			Tracker: trello.New(trello.Options{Board: "FbGOL7Wb", Token: hinziel.Env("TRELLO_TOKEN")}),
+//			Name:    "webapp",
+//			Tracker: trello.New(trello.Options{Board: "aB3dE5fG", Token: hinziel.Env("TRELLO_TOKEN")}),
 //			Repos: []hinziel.Repo{{
 //				Name: "app", TargetBranch: "develop",
-//				Forge: gitlab.New(gitlab.Options{Project: "blanktracker/app", Token: hinziel.Env("GITLAB_TOKEN")}),
+//				Forge: gitlab.New(gitlab.Options{Project: "acme/webapp", Token: hinziel.Env("GITLAB_TOKEN")}),
 //			}},
 //			Agent:       claudecode.New(claudecode.Options{Model: "claude-opus-5-5"}),
 //			Environment: digitalocean.New(digitalocean.Options{Region: "fra1"}),

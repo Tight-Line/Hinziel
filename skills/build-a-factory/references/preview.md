@@ -48,8 +48,8 @@ baseline, made without a person, may be all they need.
 
 The deployment shows which previews are possible and what each would
 take. The knowledge is tacit, scattered and often partly wrong.
-BlankTracker was the easy case: its deploy scripts were in the
-repository and its owner could explain the rest. Most teams have none of
+The easy case is a team whose deploy scripts are in the repository and
+whose owner can explain the rest. Most teams have none of
 that written down.
 
 Dig through the evidence layer by layer. Each layer is less reliable
@@ -63,7 +63,7 @@ layer each fact came from.
 2. **Procedures.** CI pipelines and deploy scripts show what really runs,
    in what order, with which variables, and what runs after a deploy:
    migrations, cache resets, permission grants, seeding. Take the factory's
-   post-deploy commands from here, in the scripts' order. (BlankTracker:
+   post-deploy commands from here, in the scripts' order. (One app's
    `deploy-vibe.sh` ran `migrate --force`, `optimize`,
    `permission:cache-reset`, `give-readonly-permissions-to-all-tables`.)
 3. **The running environments, read-only.** DNS records, machines and
@@ -210,7 +210,8 @@ human actions apply to a slot too, for whatever it doesn't share.
 ## A new environment per ticket
 
 Pick the environment a preview copies, usually the cheapest non-production
-one that is complete (BlankTracker: vibe, not staging). Then decide, with
+one that is complete (for one app that was `vibe`, a shared test
+environment, not staging). Then decide, with
 the person, each of:
 
 - **Where each part runs.** One host per preview (a droplet), a slot on a
@@ -231,7 +232,7 @@ the person, each of:
   zone, is exposed on all of them.
 - **Data.** Where a preview's database comes from: migrations and seeds, a
   sanitised dump the team already maintains, a copy of staging. Check what
-  the dump actually holds: BlankTracker's vibe dump had reference data
+  the dump actually holds: one team's dump had reference data
   (users, clients, lookup tables) but no creators or contents, so the
   first ticket's data migration could only be tested on empty tables.
   Tell the person what a preview will and won't have.
@@ -244,7 +245,7 @@ the person, each of:
   only before the step that needs it (usually `publish`, since the agent
   doesn't need it).
 - **Access for the agent.** How the agent gets into a preview to test: SSH
-  to the host, a token it creates itself (BlankTracker: a Sanctum token from
+  to the host, a token it creates itself (for a Laravel app, a Sanctum token from
   `artisan tinker`), a test user. Put this in the factory's
   `Instructions`.
 
@@ -260,7 +261,7 @@ runs. Check them during planning, not on the first ticket:
   limit 22/tcp`: a 7th new SSH connection within 30 seconds is refused.
   Hinziel shares one SSH connection per host and polls slowly enough, but a
   team's own scripts may not.
-- **The first build is slow.** BlankTracker's first image build took about
+- **The first build is slow.** One Laravel app's first image build took about
   11 minutes on a 2 vCPU / 4 GB droplet, and compiling PHP extensions would
   run out of memory on 2 GB. Later deploys reuse the build cache (about 40
   seconds). Size hosts for the first build, and tell the person.

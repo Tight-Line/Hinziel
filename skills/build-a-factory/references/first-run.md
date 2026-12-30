@@ -8,7 +8,7 @@ about how the team tries changes. Plan for a few rounds of fix and resume.
 
 - **The full `check` passes.**
 - **Choose the ticket with the person.** Small and low-risk, but real
-  enough to exercise the stack: BlankTracker's first ticket touched Nova,
+  enough to exercise the stack: one web app's first ticket touched the admin,
   migrations, existing data and the SPA, which showed far more than a typo
   fix would have. Read it first and say what you expect the agent to
   touch, and what the preview's data allows testing (a ticket about
@@ -80,8 +80,8 @@ When the run succeeds, check with the person:
   (`references/documentation.md`);
 - the ticket: moved to the in-progress stage, comment with the MR and the
   preview;
-- what the agent couldn't test, as it says in the MR (BlankTracker's
-  data-mapping migration only ran on empty tables), and the manual steps it
+- what the agent couldn't test, as it says in the MR (a data-mapping
+  migration that only ran on empty tables, say), and the manual steps it
   lists.
 
 ## Afterwards

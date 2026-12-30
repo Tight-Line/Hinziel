@@ -21,7 +21,7 @@ func newRun(s *FS, at time.Time, factory, ticket string, status run.Status) *run
 func TestSaveLoadRoundTrip(t *testing.T) {
 	ctx := context.Background()
 	s, _ := New(t.TempDir())
-	r := newRun(s, time.Now(), "blanktracker", "T-1", run.StatusRunning)
+	r := newRun(s, time.Now(), "webapp", "T-1", run.StatusRunning)
 	r.Commits = map[string]string{"app": "abc123"}
 	if err := s.Save(ctx, r); err != nil {
 		t.Fatal(err)

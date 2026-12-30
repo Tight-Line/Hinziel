@@ -1,12 +1,13 @@
 # Friction to anticipate
 
-Every installation meets the same kinds of friction. BlankTracker met mild
-versions of all of these; real teams will meet harder ones. Go through each
+Every installation meets the same kinds of friction. The first one, a
+Laravel web app with a preview per ticket, met mild versions of all of
+these; other teams will meet harder ones. Go through each
 category in Phase 1 and record what you found in `ENVIRONMENT.md` or
 `SETUP.md`, including "not applicable".
 
 For each: what to look for, what to ask when the evidence doesn't settle it,
-and what BlankTracker showed.
+and what was seen in that first installation.
 
 ## The team's own rules for agents and changes
 
@@ -15,7 +16,7 @@ and what BlankTracker showed.
 - **Ask:** which rules the factory's agent must follow, and which were
   written for a person at a keyboard. Who makes branches, commits and
   pushes the factory itself?
-- **BlankTracker:** `CLAUDE.md` said "push to `vibe`" and "ask before every
+- **Seen:** `CLAUDE.md` said "push to `vibe`" and "ask before every
   git operation", written for non-developers. Hinziel's agent prompt
   overrides git, MR and confirmation rules; the rest (a spec per change,
   `./toolkit check` before finishing) still applied, and the agent followed
@@ -27,7 +28,7 @@ and what BlankTracker showed.
 - **Look for:** deploy scripts, CI jobs, Makefiles, runbooks, shell history
   on hosts, README sections.
 - **Ask:** what happens on a deploy that isn't in any script.
-- **BlankTracker:** post-deploy commands lived in `deploy-vibe.sh` only; the
+- **Seen:** post-deploy commands lived in `deploy-vibe.sh` only; the
   factory now runs them in the script's order.
 
 ## What a preview can be
@@ -42,7 +43,7 @@ and what BlankTracker showed.
   Offer the smallest shape that's as useful as today's, their staging
   (README, scenario E) included, and say what each gives up
   (`references/preview.md`).
-- **BlankTracker:** a full environment per ticket: a droplet per ticket
+- **Seen:** a full environment per ticket: a droplet per ticket
   was cheap, and everything the app needs could be created per preview.
 
 ## Where preview data comes from
@@ -50,7 +51,7 @@ and what BlankTracker showed.
 - **Look for:** seeders, fixtures, dump scripts, what the dump excludes.
 - **Ask:** what data testers need on a preview to test a typical ticket,
   and whether the existing dump has it.
-- **BlankTracker:** the vibe dump came from production with sensitive and
+- **Seen:** the vibe dump came from production with sensitive and
   large tables excluded: reference data only, no contents. A ticket about
   mapping existing content values could only be tested on empty tables.
   The hard version: no dump at all, or only production.
@@ -61,8 +62,8 @@ and what BlankTracker showed.
   paid APIs, webhooks into shared systems, analytics, payment providers.
 - **Ask:** which integrations must stay off on previews, and whether the
   app has switches for them.
-- **BlankTracker:** a nightly schedule called paid APIs; the app had kill
-  switches (`ONSOCIAL_DISABLED`, `SCRAPECREATORS_DISABLED`), mail went to
+- **Seen:** a nightly schedule called paid APIs; the app had kill
+  switches (`SOCIAL_API_DISABLED`, `SCRAPER_API_DISABLED`), mail went to
   the log, and the factory's override dropped the `cron` service.
 
 ## Resources shared between environments
@@ -70,7 +71,7 @@ and what BlankTracker showed.
 - **Look for:** one database, queue, bucket or search index used by more
   than one environment; connection strings in templates.
 - **Ask:** what a preview may read and write.
-- **BlankTracker:** previews run their own Postgres and Redis in the stack.
+- **Seen:** previews run their own Postgres and Redis in the stack.
 
 ## Secrets in the wrong places
 
@@ -78,7 +79,7 @@ and what BlankTracker showed.
   variables shared with production.
 - **Ask:** whether a committed secret is meant to be there and which
   environment it belongs to. Don't assume the worst; ask.
-- **BlankTracker:** `.env.example` held a real Google OAuth client and
+- **Seen:** `.env.example` held a real Google OAuth client and
   secret. Its redirect URIs included production's, which looked alarming,
   but production uses a different Google project; the old URIs were left
   over. Previews reuse that dev client.
@@ -90,7 +91,7 @@ and what BlankTracker showed.
   variables (`API_URL`).
 - **Ask:** whether auth is cookie or token based, and what must change per
   hostname.
-- **BlankTracker:** the SPA authenticates with a bearer token and the API
+- **Seen:** the SPA authenticates with a bearer token and the API
   allows any origin, so the SPA could stay on `workers.dev` while the API
   got `hz-<ticket>-api` in the production zone. Production sets no
   `SESSION_DOMAIN`, so its cookies never reach a preview.
@@ -101,7 +102,7 @@ and what BlankTracker showed.
   consoles, licence portals, allowlists at a partner.
 - **Ask:** who can do it, and how quickly. It becomes a human action per
   environment.
-- **BlankTracker:** two Google redirect URIs per preview. The person added
+- **Seen:** two Google redirect URIs per preview. The person added
   them while the agent worked, and asked for a way to never do it again.
   The answer was an OAuth relay: one callback host registered once,
   forwarding to the host a cookie (`oauth_return`) says the login started
@@ -126,7 +127,7 @@ and what BlankTracker showed.
   dev stack, Docker, Node in a container, a database.
 - **Ask:** how long the checks take from a fresh checkout, and whether the
   team publishes its dev images anywhere.
-- **BlankTracker:** `./toolkit check` needs the local dev stack. On the
+- **Seen:** `./toolkit check` needs the local dev stack. On the
   developer's laptop, the agent ran `./toolkit init` in its own checkout
   and got a stack next to the developer's. On the hosted runner, the stack
   it left behind once published Postgres, Redis and nginx to the internet,
@@ -172,13 +173,13 @@ and what BlankTracker showed.
   repo skills that reach production replicas or internal APIs.
 - **Ask:** which of these the team means its agents to use, and which the
   factory's agent should get on purpose (see SKILL.md, Phase 2 step 1).
-- **BlankTracker:** the agent answered a ticket's question about real data
-  from the production read-only replica, through the repo's
-  `manager-reports` skill over the developer's SSH access. The team keeps
+- **Seen:** the agent answered a ticket's question about real data
+  from the production read-only replica, through the repo's reporting
+  skill over the developer's SSH access. The team keeps
   that replica for agents on purpose. On a hosted factory none of it would
   be there unless the factory sets it up.
 - **The judgement call:** give the agent the narrowest credential that
-  does the job, directly. For BlankTracker that meant the replica's own
+  does the job, directly. For that web app it meant the replica's own
   read-only database URL in `AgentEnv`, not an SSH key to the server that
   holds the database's keys, even though the repo's skill and `CLAUDE.md`
   go through that server. A team's own route was built for people on
@@ -200,7 +201,7 @@ and what BlankTracker showed.
 - **Look for:** free tiers (GitLab: no project access tokens, 5 members in
   a private group), droplet limits, who administers which workspace.
 - **Ask:** what the person can create themselves and what needs an admin.
-- **BlankTracker:** GitLab free tier, so a personal access token instead of
+- **Seen:** GitLab free tier, so a personal access token instead of
   a project token; the Trello Power-Up could only be created in a
   workspace the person administered, which is one reason the trigger
   became a comment instead of a button. The person also asked not to add
@@ -211,7 +212,7 @@ and what BlankTracker showed.
 - **Look for:** VS Code's git askpass, credential helpers, tokens in the
   shell environment, an SSH agent with many keys, private Go modules.
 - **Ask:** nothing usually; detect and work around.
-- **BlankTracker:** a `require` on the unpublished Hinziel module made every
+- **Seen:** a `require` on the unpublished Hinziel module made every
   build ask GitHub, which VS Code turned into a login prompt (the factory
   uses a `go.work` instead until Hinziel is published). An SSH agent with
   twelve keys made servers refuse with "Too many authentication failures"
@@ -226,7 +227,7 @@ and what BlankTracker showed.
 - **Ask:** whether the factory should run where their services already
   run, such as a dev cluster (no sandbox, one daemon replica, a persistent
   volume for its state), or on a dedicated always-on host, and its cost.
-- **BlankTracker:** the runner started as a systemd service from a deploy
+- **Seen:** the runner started as a systemd service from a deploy
   script, then moved to `host install-daemon`: the factory runs in a container,
   and the agent's sandboxes with Docker inside need Sysbox, so Linux. A
   Mac can't run those sandboxes at all; a factory whose checks need Docker
@@ -239,14 +240,15 @@ and what BlankTracker showed.
 - **Look for:** `hinziel.Env` inside funcs the factory holds (read too
   late to be checked), hardcoded values that differ per account (a
   workers.dev subdomain), files only on one machine.
-- **BlankTracker:** the factory's source existed only in an uncommitted
+- **Seen:** the factory's source existed only in an uncommitted
   directory and was lost, leaving a binary. Commit the factory early, on
   the branch the team chooses.
 
 ## Hinziel's own gaps
 
-When a first run fails, decide whose it is. BlankTracker's first run found
-four in Hinziel, each now fixed: an image slug `check` didn't verify, SSH
+When a first run fails, decide whose it is. The first installation's
+first run found four in Hinziel, each now fixed: an image slug `check`
+didn't verify, SSH
 connections rate-limited by the host, actions that couldn't be confirmed
 while the run executed, and an MR description not updated after approval.
 Fix these upstream (or record them as issues), not in the factory.

@@ -194,7 +194,7 @@ real, and knows everything they'll be asked for.
    `&Sandbox{Docker: true}`; other tools (PHP, Python, a database client)
    go in `Sandbox.Dockerfile` lines. Run the checks once yourself in a
    fresh checkout, timed: the first run in a sandbox builds the dev images
-   from nothing, and BlankTracker's took 15 minutes. If it's long, say it
+   from nothing, which took one web app 15 minutes. If it's long, say it
    in the factory's `Instructions` (run the check in the background: a
    single command of the agent is stopped after 10 minutes), and suggest
    the team share its builds through a registry so a sandbox pulls them
@@ -299,7 +299,7 @@ Write `SETUP.md` before asking, so the person can review it as a file.
    first what it installs (Docker, Sysbox if the sandbox has Docker
    inside, a `hinziel` user, a container) and that installing Sysbox
    restarts Docker. Put the command in a small
-   script in the factory repository (BlankTracker: `hinziel/runner/deploy.sh`)
+   script in the factory repository (`hinziel/runner/deploy.sh`, say)
    so an update is one command. Before updating a host with a running
    daemon, make sure no run is executing; `host install-daemon` refuses otherwise.
 7. **Hand over**: write the factory README from

@@ -33,8 +33,8 @@ func TestBranch(t *testing.T) {
 }
 
 func TestEnvIsADNSLabel(t *testing.T) {
-	got := Env("blanktracker", strings.Repeat("X", 100))
-	if len(got) > 63 || strings.HasSuffix(got, "-") || !strings.HasPrefix(got, "hz-blanktracker-") {
+	got := Env("webapp", strings.Repeat("X", 100))
+	if len(got) > 63 || strings.HasSuffix(got, "-") || !strings.HasPrefix(got, "hz-webapp-") {
 		t.Errorf("got %q", got)
 	}
 }

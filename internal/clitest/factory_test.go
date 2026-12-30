@@ -58,7 +58,7 @@ func (fakeDNS) Delete(context.Context, string) error     { return nil }
 
 func validFactory() hinziel.Factory {
 	return hinziel.Factory{
-		Name:        "blanktracker",
+		Name:        "webapp",
 		Tracker:     fakeTracker{},
 		Repos:       []hinziel.Repo{{Name: "app", Forge: fakeForge{}, TargetBranch: "staging"}},
 		Agent:       fakeAgent{},
@@ -88,7 +88,7 @@ func TestValidateAcceptsValidFactory(t *testing.T) {
 
 func TestValidateReportsEveryProblem(t *testing.T) {
 	f := validFactory()
-	f.Name = "Blank Tracker"
+	f.Name = "Web App"
 	f.Agent = nil
 	f.Repos = append(f.Repos, hinziel.Repo{Name: "app", Forge: fakeForge{}, TargetBranch: "main"})
 	f.Deployers[0].Repo = "web"
@@ -157,7 +157,7 @@ func TestRunCheckCallsCheckers(t *testing.T) {
 	if err == nil {
 		t.Fatal("expected check to fail")
 	}
-	if !strings.Contains(out.String(), "FAIL  blanktracker: tracker: bad token") {
+	if !strings.Contains(out.String(), "FAIL  webapp: tracker: bad token") {
 		t.Errorf("unexpected output:\n%s", out.String())
 	}
 }
@@ -197,7 +197,7 @@ func TestRunCheckReportsMissingEnvAndStillChecks(t *testing.T) {
 	}
 	for _, want := range []string{
 		"FAIL  hinziel: missing environment variables: HINZIEL_TEST_MISSING",
-		"FAIL  blanktracker: tracker: bad token",
+		"FAIL  webapp: tracker: bad token",
 	} {
 		if !strings.Contains(out.String(), want) {
 			t.Errorf("output lacks %q:\n%s", want, out.String())
@@ -240,18 +240,18 @@ func TestRunCheckSelectsComponents(t *testing.T) {
 	}{
 		{
 			args: []string{"check", "deployer api"},
-			want: []string{"ok    blanktracker: deployer api"},
+			want: []string{"ok    webapp: deployer api"},
 			skip: []string{": tracker", "deployer web", "hinziel: git"},
 		},
 		{
 			args:  []string{"check", "deployer"},
-			want:  []string{"ok    blanktracker: deployer api", "FAIL  blanktracker: deployer web: no wrangler"},
+			want:  []string{"ok    webapp: deployer api", "FAIL  webapp: deployer web: no wrangler"},
 			skip:  []string{": tracker"},
 			fails: true,
 		},
 		{
-			args:  []string{"check", "--factory", "blanktracker", "tracker", "hinziel"},
-			want:  []string{"FAIL  blanktracker: tracker: bad token", "ok    hinziel: git"},
+			args:  []string{"check", "--factory", "webapp", "tracker", "hinziel"},
+			want:  []string{"FAIL  webapp: tracker: bad token", "ok    hinziel: git"},
 			skip:  []string{"deployer"},
 			fails: true,
 		},

@@ -48,7 +48,7 @@ Ask whether the factory should act as a bot user or as the person.
 - The **person's own token** is quickest for a first run; switching to a
   bot later only means replacing the token.
 
-BlankTracker used a bot member on Trello (only on the one board, so the
+One team used a bot member on Trello (only on the one board, so the
 token reaches nothing else) and the person's own GitLab token (free tier,
 five members per private group).
 
@@ -136,7 +136,7 @@ Verify with the calls given; all are read-only.
   account and zone. `Workers Scripts:Edit` covers every Worker in the
   account, production's too: say so.
 - Verify: `GET /accounts/<id>/workers/subdomain` (fill in the workers.dev
-  subdomain; BlankTracker's was `ante-4a0`, not the app's name), `GET
+  subdomain; it's often not the app's name), `GET
   /accounts/<id>/workers/scripts` (the existing Workers; the preview
   Worker is created on first deploy).
 

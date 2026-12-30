@@ -74,11 +74,11 @@ func TestDeploy(t *testing.T) {
 	d, base := newTestDeployer(t, Options{
 		Files:    []string{"vibe.docker-compose.yaml"},
 		Override: "services:\n  cron:\n    profiles: [disabled]\n",
-		EnvFile:  "APP_ENV=preview\nONSOCIAL_DISABLED=true\n",
+		EnvFile:  "APP_ENV=preview\nSOCIAL_API_DISABLED=true\n",
 		Env: func(e *env.Environment) map[string]string {
-			return map[string]string{"APP_URL": e.Endpoints["api"], "APP_NAME": "Blank Tracker", "SECRET": `p$ss"word`, "MULTI": "a'b"}
+			return map[string]string{"APP_URL": e.Endpoints["api"], "APP_NAME": "Web App", "SECRET": `p$ss"word`, "MULTI": "a'b"}
 		},
-		TLS:        &TLS{CertFile: filepath.Join(certDir, "cert.pem"), KeyFile: filepath.Join(certDir, "key.pem"), Upstream: "nginx:80", Network: "blanktracker"},
+		TLS:        &TLS{CertFile: filepath.Join(certDir, "cert.pem"), KeyFile: filepath.Join(certDir, "key.pem"), Upstream: "nginx:80", Network: "webapp"},
 		PostDeploy: []Exec{{Service: "app", Command: "php artisan migrate --force"}},
 		URL:        func(e *env.Environment) string { return e.Endpoints["api"] },
 	})
@@ -94,8 +94,8 @@ func TestDeploy(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(srcDir, ".git")); !os.IsNotExist(err) {
 		t.Error(".git must not be uploaded")
 	}
-	wantEnv := "APP_ENV=preview\nONSOCIAL_DISABLED=true\n\n# Set by Hinziel for environment hz-abc\n" +
-		"APP_NAME='Blank Tracker'\nAPP_URL=https://hz-abc-api.example.com\nMULTI=\"a'b\"\nSECRET='p$ss\"word'\n"
+	wantEnv := "APP_ENV=preview\nSOCIAL_API_DISABLED=true\n\n# Set by Hinziel for environment hz-abc\n" +
+		"APP_NAME='Web App'\nAPP_URL=https://hz-abc-api.example.com\nMULTI=\"a'b\"\nSECRET='p$ss\"word'\n"
 	if got := readFile(t, filepath.Join(srcDir, ".env")); got != wantEnv {
 		t.Errorf(".env\n%s\nwant\n%s", got, wantEnv)
 	}
@@ -107,7 +107,7 @@ func TestDeploy(t *testing.T) {
 		t.Error("TLS key not written")
 	}
 	tlsYAML := readFile(t, filepath.Join(gen, "tls.yaml"))
-	if !strings.Contains(tlsYAML, `"443:443"`) || !strings.Contains(tlsYAML, "- blanktracker") {
+	if !strings.Contains(tlsYAML, `"443:443"`) || !strings.Contains(tlsYAML, "- webapp") {
 		t.Errorf("tls.yaml\n%s", tlsYAML)
 	}
 	if conf := readFile(t, filepath.Join(gen, "tls", "nginx.conf")); !strings.Contains(conf, "set $upstream http://nginx:80;") {

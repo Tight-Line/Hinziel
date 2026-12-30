@@ -80,11 +80,11 @@ A factory is an ordinary Go program that wires components together:
 ```go
 func main() {
 	hinziel.Main(hinziel.Factory{
-		Name:    "blanktracker",
-		Tracker: trello.New(trello.Options{Board: "FbGOL7Wb", Token: hinziel.Env("TRELLO_TOKEN")}),
+		Name:    "webapp",
+		Tracker: trello.New(trello.Options{Board: "aB3dE5fG", Token: hinziel.Env("TRELLO_TOKEN")}),
 		Repos: []hinziel.Repo{{
 			Name: "app", TargetBranch: "develop",
-			Forge: gitlab.New(gitlab.Options{Project: "blanktracker/app", Token: hinziel.Env("GITLAB_TOKEN")}),
+			Forge: gitlab.New(gitlab.Options{Project: "acme/webapp", Token: hinziel.Env("GITLAB_TOKEN")}),
 		}},
 		Agent:       claudecode.New(claudecode.Options{Model: "claude-opus-5-5"}),
 		Environment: digitalocean.New(digitalocean.Options{Region: "fra1", Size: "s-2vcpu-4gb"}),
@@ -482,7 +482,7 @@ reviewer has to notice a missing page.
 
 Some environments can't be finished by software. An app's previews may need
 their OAuth redirect URIs added in Google Cloud Console, which has no API for
-it (BlankTracker's did, until it got an OAuth relay: §12.2). A Salesforce
+it (one app's did, until it got an OAuth relay: §12.2). A Salesforce
 sandbox lease might need an admin's approval. The library
 supports this as **actions**: requests for a human, raised while the
 environment is provisioned.
@@ -519,7 +519,7 @@ EnvironmentActions func(e *env.Environment) []env.Action // Factory field
    them (remove the redirect URIs).
 
 Pick `Before` by who needs the result. The agent never needs Google login on
-a BlankTracker preview, so that action held back only `publish`, which tells
+a web app's preview, so that action held back only `publish`, which tells
 testers the environment is ready. An environment the agent can't use without
 the human holds back `implement`.
 
@@ -700,8 +700,7 @@ compiles in the components it imports.
 **Components in this repository are generic.** None of them knows about a
 particular team, app or project. Everything specific (names, URLs, compose
 files, `.env` templates, instructions) comes in through options from the
-factory, which lives with the app. BlankTracker appears in this document and
-in tests only as the worked example; nothing here depends on it. If a
+factory, which lives with the app. If a
 component seems to need one app's knowledge, that knowledge belongs in an
 option, or in the factory's own code.
 
@@ -895,10 +894,10 @@ variable there, not inside a func the factory holds (a deployer's `Env`, an
 endpoint's `URL`): those run during a run, and a variable found missing
 there fails the step that read it.
 
-### Scenario A: BlankTracker
+### Scenario A: a web app
 
 Every component below exists.
-[`examples/blanktracker`](./examples/blanktracker/main.go) compiles this
+[`examples/webapp`](./examples/webapp/main.go) compiles this
 factory against the real packages.
 
 ```go
@@ -927,9 +926,9 @@ import (
 )
 
 const (
-	zone          = "blanktracker.com"
-	previewWorker = "blanktracker-frontend-preview" // a Worker used only for previews
-	workers       = "blanktracker"                  // the account's workers.dev subdomain
+	zone          = "example.com"
+	previewWorker = "webapp-frontend-preview" // a Worker used only for previews
+	workers       = "acme"                    // the account's workers.dev subdomain
 	// Every preview's Google login calls back to the app's OAuth relay, which
 	// sends the browser on to the preview that started it. Its callback URLs
 	// are registered once in the OAuth client.
@@ -954,7 +953,7 @@ func main() {
 	googleSecret := hinziel.Env("PREVIEW_GOOGLE_CLIENT_SECRET")
 
 	board := trello.New(trello.Options{
-		Board:  "FbGOL7Wb",
+		Board:  "aB3dE5fG",
 		APIKey: hinziel.Env("TRELLO_API_KEY"),
 		Token:  hinziel.Env("TRELLO_TOKEN"),
 		// A finished run goes to QA, where the team reviews it on the
@@ -970,13 +969,13 @@ func main() {
 	})
 
 	hinziel.Main(hinziel.Factory{
-		Name:    "blanktracker",
+		Name:    "webapp",
 		Tracker: board,
 		Repos: []hinziel.Repo{{
 			Name:         "app",
 			TargetBranch: "develop",
 			Forge: gitlab.New(gitlab.Options{
-				Project: "blanktracker/app",
+				Project: "acme/webapp",
 				Token:   hinziel.Env("GITLAB_TOKEN"),
 			}),
 		}},
@@ -1032,7 +1031,7 @@ func main() {
 					}),
 					Hostnames: dockercompose.EndpointHosts("api", "nova"), // web is on workers.dev
 					Upstream:  "nginx:80",
-					Network:   "blanktracker", // the network vibe.docker-compose.yaml puts nginx on
+					Network:   "webapp", // the network vibe.docker-compose.yaml puts nginx on
 					// Names the preview a login started on, for the relay, on the
 					// paths where Nova's and the SPA's Google logins start.
 					ReturnCookie: &dockercompose.ReturnCookie{
@@ -1069,12 +1068,12 @@ func main() {
 		// The daemon destroys a card's preview once the card is done.
 		Teardown: hinziel.Teardown{WhenDone: true},
 
-		// "@hinzielsoftwarefactory implement" in a comment on a card starts a
-		// run; "@hinzielsoftwarefactory teardown" destroys the card's preview.
+		// "@hinziel implement" in a comment on a card starts a
+		// run; "@hinziel teardown" destroys the card's preview.
 		Triggers: []hinziel.Trigger{{Name: "trello", Trigger: trellocomments.New(trellocomments.Options{
 			APIKey: hinziel.Env("TRELLO_API_KEY"),
 			Token:  hinziel.Env("TRELLO_TOKEN"),
-			Board:  "FbGOL7Wb",
+			Board:  "aB3dE5fG",
 		})}},
 		Notifiers: []hinziel.Notifier{
 			// Failures, questions, actions and teardowns, on the card.
@@ -1100,8 +1099,8 @@ services:
 
 ```sh
 # preview.env (excerpt)
-ONSOCIAL_DISABLED=true
-SCRAPECREATORS_DISABLED=true
+SOCIAL_API_DISABLED=true
+SCRAPER_API_DISABLED=true
 MAIL_MAILER=log
 YOUTUBE_API_KEY=
 ```
@@ -1207,7 +1206,7 @@ and works in two phases.
    they assume. A developer's agent finds these through the developer's own
    SSH config and credentials; the factory's agent, on its own host, gets
    only what the factory gives it, so each one is wired in on purpose or
-   left out on purpose. (BlankTracker's agent answered a ticket's question
+   left out on purpose. (One team's agent answered a ticket's question
    about real data from the production replica the team keeps for agents,
    through a repo skill that reaches it over the developer's SSH access.)
 2. **Choose components.** Use ready-made ones where they fit; name any that
@@ -1271,9 +1270,9 @@ and works in two phases.
 Writing the tracker, forge and agent parts of a factory is mostly
 mechanical. Deciding what an autonomous change must pass and where it gets
 previewed is not, and neither is reproducing an environment: the knowledge of how the app
-actually gets deployed is tacit, scattered and often partly wrong. BlankTracker
-is the easy case. Its deploy scripts are in the repository and its owner
-could explain the rest. Most teams have none of that written down, and this
+actually gets deployed is tacit, scattered and often partly wrong. The easy
+case is a team whose deploy scripts are in the repository and whose owner can
+explain the rest. Most teams have none of that written down, and this
 is where the skill earns its keep.
 
 **Dig through the evidence, layer by layer.** Each layer is less reliable
@@ -1375,7 +1374,7 @@ learns from.
 ## 6. CLI
 
 `hinziel.Main` provides these commands. The binary is the team's factory, e.g.
-`blanktracker-factory`.
+`webapp-factory`.
 
 ```sh
 <factory> run [--factory F] <ticket-id> [--gate STEP]...
@@ -1574,7 +1573,7 @@ Three things tear one down:
   `env.Lister` has but no run knows, such as one left behind by a crash.
   `env destroy` takes an orphan's name too.
 - **A trigger**, through `Dispatcher.Teardown`. `trigger/trellocomments`
-  does it for a comment such as `@hinzielsoftwarefactory teardown`, and
+  does it for a comment such as `@hinziel teardown`, and
   replies on the card only if it fails.
 - **The factory's `Teardown`**, applied by `daemon`. `WhenDone` destroys an
   environment once its ticket is done, as the tracker reports it
@@ -1678,20 +1677,20 @@ Kubernetes cluster, the factory is one long-lived container running
 ```yaml
 apiVersion: apps/v1
 kind: Deployment
-metadata: {name: blanktracker}
+metadata: {name: webapp}
 spec:
   replicas: 1
   strategy: {type: Recreate}      # never two daemons at once, even during a rollout
-  selector: {matchLabels: {app: blanktracker}}
+  selector: {matchLabels: {app: webapp}}
   template:
-    metadata: {labels: {app: blanktracker}}
+    metadata: {labels: {app: webapp}}
     spec:
       securityContext: {runAsUser: 1000, runAsGroup: 1000, fsGroup: 1000}
       containers:
         - name: factory
-          image: registry.example.com/blanktracker-factory:1.2.3
+          image: registry.example.com/webapp-factory:1.2.3
           args: [daemon, --runs, "1"]
-          envFrom: [{secretRef: {name: blanktracker-env}}]
+          envFrom: [{secretRef: {name: webapp-env}}]
           env:
             - {name: HINZIEL_STATE_DIR, value: /state}
             - {name: HOME, value: /state/home}
@@ -1700,8 +1699,8 @@ spec:
             - {name: state, mountPath: /state}
             - {name: files, mountPath: /secrets, readOnly: true}
       volumes:
-        - {name: state, persistentVolumeClaim: {claimName: blanktracker-state}}
-        - {name: files, secret: {secretName: blanktracker-files, defaultMode: 0400}}
+        - {name: state, persistentVolumeClaim: {claimName: webapp-state}}
+        - {name: files, secret: {secretName: webapp-files, defaultMode: 0400}}
 ```
 
 The factory has no [sandbox](#the-agents-sandbox), so the pod needs no
@@ -1749,7 +1748,7 @@ elsewhere does *not* work: a tunnel's `cfargotunnel.com` address only serves
 DNS records in the same Cloudflare account. (Cloudflare for SaaS custom
 hostnames might get around that, but it's extra setup for no benefit here.)
 
-A factory whose triggers only poll, such as BlankTracker's
+A factory whose triggers only poll, such as
 `trigger/trellocomments`, needs no routing, so the first version of
 `host install-daemon` comes without it.
 
@@ -1773,8 +1772,8 @@ already runs ([Hosting a factory](#hosting-a-factory)), and a laptop
 trying out a factory whose agent only edits, pushes and tests against its
 environment. The agent's process still gets only `Task.Env` (design rule 7),
 but it sees every file the factory's user can read, and what it starts
-outlives `implement`. BlankTracker showed what that costs on a long-lived
-host (§10, question 5). Its agent started the app's dev stack to run
+outlives `implement`. The first hosted factory showed what that costs on a
+long-lived host (§10, question 5). Its agent started the app's dev stack to run
 `./toolkit check`. The stack's published ports were open to the internet,
 because Docker's port publishing bypasses ufw. Two such runs at once would
 have collided on the same ports and the same Compose project name. And every
@@ -1875,7 +1874,8 @@ change there, and says in its summary what it checked and what it couldn't.
   each test's skip message names the credentials it needs. Components written by teams or
   agents run the same suites, which is what makes writing your own component
   safe (§5).
-- BlankTracker, the guinea-pig project, is the end-to-end acceptance test.
+- The end-to-end acceptance test is a real factory: tickets run on a
+  Salesforce demo org.
 
 ---
 
@@ -1884,16 +1884,16 @@ change there, and says in its summary what it checked and what it couldn't.
 | # | Deliverable |
 |---|---|
 | M0 ✅ | interface packages and the root `hinziel` package; conformance suites and fakes; engine (multi-repo), file store, git workspace; `run` / `status` / `logs` / `resume` / `approve` / `cancel` / `check`; the agent's `deploy` / `retrieve`; `examples/demo` |
-| M1 ✅ | Components and human actions, each passing its conformance suite against a fake of its API, and a real end-to-end run from BlankTracker's repository. Scenario A end to end from the CLI: `tracker/trello`, `forge/gitlab`, `agent/claudecode`, `env/digitalocean`, `dns/cloudflare`, `deploy/dockercompose`, `deploy/cfworkers`, `notify/ticket`, `notify/slack`, [human actions](#human-actions). The BlankTracker factory itself lives in BlankTracker's repository (`hinziel/`), not here |
+| M1 ✅ | Components and human actions, each passing its conformance suite against a fake of its API, and a real end-to-end run on a real web app. Scenario A end to end from the CLI: `tracker/trello`, `forge/gitlab`, `agent/claudecode`, `env/digitalocean`, `dns/cloudflare`, `deploy/dockercompose`, `deploy/cfworkers`, `notify/ticket`, `notify/slack`, [human actions](#human-actions) |
 | M2 | [`daemon`](#the-daemon) ✅ (with `trigger/trellocomments`); [teardown](#teardown) ✅ (`deploy.Destroyer`, `env list` / `env destroy`, `Factory.Teardown`, `teardown` comments); the factory as a container image and [`host install-daemon`](#hosting-a-factory) ✅ (Cloudflare Tunnel routing deferred: polling triggers don't need it); the [agent's sandbox](#the-agents-sandbox) ✅ (optional: a container per run, with Docker inside when the factory asks) and parallel runs (`daemon --runs N`) ✅; [per-environment certificates](#per-environment-certificates) ✅ (`cert.Issuer`, `cert/cloudflare`); `env up` ✅ |
-| M3 | Build-a-factory guide + Claude skill, and the conformance suites it relies on. Accepted when an agent rebuilds BlankTracker's factory from scratch with it |
-| M4 | [Iteration](#iteration): the factory takes feedback from comments on the ticket and iterates on the same branch, environment and MRs, replying on the ticket. Done for GitHub ✅ (`Comment.Mine`, `Task.Previous`/`Feedback`, `Outcome.Reply`/`Ignored`, `trigger/githubcomments` following finished issues). Left: Trello (`Mine` in `tracker/trello`, iterations in `trigger/trellocomments`), and BlankTracker's factory on it |
+| M3 | Build-a-factory guide + Claude skill, and the conformance suites it relies on. Accepted when an agent builds a working factory with it for a Salesforce org it hasn't seen before |
+| M4 | [Iteration](#iteration): the factory takes feedback from comments on the ticket and iterates on the same branch, environment and MRs, replying on the ticket. Done for GitHub ✅ (`Comment.Mine`, `Task.Previous`/`Feedback`, `Outcome.Reply`/`Ignored`, `trigger/githubcomments` following finished issues). Left: Trello (`Mine` in `tracker/trello`, iterations in `trigger/trellocomments`) |
 | M5 | Scenario B: `tracker/jira`, `forge/forgejo`, `deploy/sshnginx` |
 | M6 | Gates/approve, hardening |
 | M7 | Scenario C: `forge/github` ✅, `tracker/github` ✅ (issues), `trigger/githubcomments` ✅ (with answers), the Dev Hub login asked for on the ticket ✅, `deploy/scratchorg` ✅, `retrieve` step, [the agent's browser](#the-agents-browser) ✅ |
 | M8 | Scenario D: the core changes D2–D5 (D1, lazy branches, is done), `env/k8snamespace`, `deploy/helm` |
 | M9 | [MCP server and Claude plugin](#mcp-server-and-claude-plugin-planned): `<factory> mcp` with the tools above, `retrieve` outside a run, and a Claude Code plugin with the skills. Accepted when a consultant goes from "copy the org I have open" to a working scratch org from chat, on an org they haven't seen before |
-| M10 | [Checks](#checks-planned): the `verify` step, D4's `forge.CheckReader` for GitHub and GitLab, checks declared in the factory (workspace commands, CI status, suites against the environment), retries through the agent, and the results on the MR and the ticket. Accepted when BlankTracker's factory refuses to call a change ready while `./toolkit check` fails |
+| M10 | [Checks](#checks-planned): the `verify` step, D4's `forge.CheckReader` for GitHub and GitLab, checks declared in the factory (workspace commands, CI status, suites against the environment), retries through the agent, and the results on the MR and the ticket. Accepted when a Salesforce factory refuses to call a change ready while the org's Apex tests fail |
 
 ---
 
@@ -1916,7 +1916,7 @@ change there, and says in its summary what it checked and what it couldn't.
    host, or in a [sandbox](#the-agents-sandbox), a container per run, when
    the factory asks for one; it says what's inside, and the contents decide
    the runtime).
-   BlankTracker showed why it matters. Its instructions ask for
+   The first hosted factory showed why it matters. Its instructions asked for
    `./toolkit check`, which only runs in the repository's local dev stack,
    so the agent started that stack on the host and left it running after
    the run. Its published ports (Postgres, Redis, nginx, …) were open to
@@ -1955,7 +1955,7 @@ change there, and says in its summary what it checked and what it couldn't.
     the Free plan and 500 on Paid, evicting the least recently deployed.
     Their custom domains take the form `<preview>.app.example.com`, two
     levels deep, which Universal SSL doesn't cover. As of October 2026,
-    BlankTracker's wrangler (4.87) has it only as a private beta; the docs
+    wrangler 4.87 has it only as a private beta; the docs
     name 4.135 as the minimum. For a static SPA with no bindings, aliases
     work, so M1 keeps them. Moving `deploy/cfworkers` to Previews brings a
     real teardown (`wrangler preview delete`, through
@@ -2033,7 +2033,7 @@ Cloudflare's Origin CA:
 
 ## 11. Reference scenarios
 
-| | **A: BlankTracker (guinea pig)** | **B: Go service** | **C: Salesforce client** | **D: Microservices on Kubernetes** | **E: One shared staging** |
+| | **A: Web app** | **B: Go service** | **C: Salesforce client** | **D: Microservices on Kubernetes** | **E: One shared staging** |
 |---|---|---|---|---|---|
 | Repos | one (monorepo) | one | one | eight, plus a dedicated factory repo | one or several |
 | Tracker | Trello | Jira | Jira | Jira | Jira |
@@ -2049,7 +2049,7 @@ Any design decision that makes one column awkward is wrong.
 
 ### Scenario A in more detail
 
-BlankTracker is one GitLab repository (`blanktracker/app`) holding a Laravel
+The app is one GitLab repository (`acme/webapp`) holding a Laravel
 API with a Nova admin, and a Vue SPA, both at the repository root. Work merges
 into `develop`; `master` is production. Every deployed environment
 (production, staging, vibe) is three hostnames: the SPA on Cloudflare Workers
@@ -2058,8 +2058,8 @@ on a droplet. A preview environment looks like this:
 
 | Part | Where | URL |
 |---|---|---|
-| API and Nova | new droplet, the repository's own `vibe.docker-compose.yaml` | `https://<env>-api.blanktracker.com`, `https://<env>-nova.blanktracker.com` (proxied A records to the droplet) |
-| SPA | preview alias `<env>` of `blanktracker-frontend-preview`, a Worker used only for previews | `https://<env>-blanktracker-frontend-preview.<account>.workers.dev` |
+| API and Nova | new droplet, the repository's own `vibe.docker-compose.yaml` | `https://<env>-api.example.com`, `https://<env>-nova.example.com` (proxied A records to the droplet) |
+| SPA | preview alias `<env>` of `webapp-frontend-preview`, a Worker used only for previews | `https://<env>-webapp-frontend-preview.<account>.workers.dev` |
 
 - **All URLs are decided in `provision_environment`, before any deploy**
   (`env.Environment.Endpoints`). A Workers preview alias URL is predictable,
@@ -2068,7 +2068,7 @@ on a droplet. A preview environment looks like this:
 - **The SPA is built by the factory, with the team's own script.** The deployer
   runs `cloudflare-build.sh` with the variables Cloudflare's CI would set
   (`API_URL`, `NOVA_URL`, `WORKERS_CI_COMMIT_SHA`) and uploads with
-  `--name blanktracker-frontend-preview`, so `wrangler.jsonc` is used as it is.
+  `--name webapp-frontend-preview`, so `wrangler.jsonc` is used as it is.
   Workers Builds can't do this: it bakes one API URL into every branch.
 - **The SPA stays on `workers.dev`.** Preview aliases can't have a custom
   domain, and the SPA doesn't need one: it authenticates with a Sanctum token,
@@ -2080,7 +2080,7 @@ on a droplet. A preview environment looks like this:
   no `SESSION_DOMAIN`, so its cookies are host-only and never reach a preview.
   A Cloudflare token can't be limited to some records of a zone, so
   `dns/cloudflare` refuses any name outside `hz-*`: a bug must not be able to
-  rewrite `api.blanktracker.com`.
+  rewrite `api.example.com`.
 - **TLS to the droplet.** The zone is in Full (strict) mode with proxied
   records, so the droplet needs a certificate Cloudflare trusts.
   `deploy/dockercompose` adds a TLS proxy in front of the stack's own nginx,
@@ -2089,10 +2089,10 @@ on a droplet. A preview environment looks like this:
   [Per-environment certificates](#per-environment-certificates)). Each
   droplet runs unreviewed code, so a key that leaks from one exposes that
   preview only, and only until its teardown. The first runs copied one
-  certificate for `*.blanktracker.com` to every droplet instead.
+  certificate for `*.example.com` to every droplet instead.
 - **Previews are cheap and quiet.** The compose stack reads `.env`, which the
   deployer writes from a template in the factory: no third-party API keys,
-  `ONSOCIAL_DISABLED` and `SCRAPECREATORS_DISABLED` set, mail to the log. An
+  `SOCIAL_API_DISABLED` and `SCRAPER_API_DISABLED` set, mail to the log. An
   override file drops the `cron` service, because the nightly schedule calls
   paid APIs. Postgres runs in the stack, seeded from the dump the repository
   already uses for vibe.
@@ -2346,7 +2346,7 @@ ingress, so no per-environment DNS is needed.
   progress. Waiting on CI is better modelled as its own step outcome
   than as a long timeout (open question 13), which would leave timeouts for
   steps that are really stuck.
-  Done: `Factory.Timeouts`, first needed by BlankTracker, whose agent builds
+  Done: `Factory.Timeouts`, first needed by a web app whose agent builds
   a dev stack and runs the full test suite inside implement's 60 minutes.
   The deploy log channel is still open.
 - **D6. Merge order.** MRs already link each other; with a shared library
@@ -2428,21 +2428,21 @@ Real and hypothetical setups used to test the design against real-world
 messiness. A case study passes if it fits the existing interfaces without
 changing them.
 
-### 12.1 Guinea pig: starting runs from a Trello comment
+### 12.1 Starting runs from a Trello comment
 
-**The setup.** BlankTracker, the guinea-pig project (scenario A: Laravel API +
-SPA, GitLab, Trello, DigitalOcean, Cloudflare). People on the Trello board
+**The setup.** The web app of scenario A (Laravel API + SPA, GitLab,
+Trello, DigitalOcean, Cloudflare). People on the Trello board
 start a run from the card itself and see its progress there, without
 touching the CLI.
 
 **What the factory delivers.** A comment on a card that mentions the
-factory's Trello member and says "implement" (`@hinzielsoftwarefactory
-implement`) starts a run. The factory replies on the card with the run it
+factory's Trello member and says "implement"
+(`@hinziel implement`) starts a run. The factory replies on the card with the run it
 started, or why it couldn't start one, moves the card through the board's
 lists as the run goes, and comments there when it fails, has a question or
 needs a human. Its preview is destroyed once the card reaches `Done /
 Verified on production`, or earlier on a comment that says "teardown"
-(`@hinzielsoftwarefactory teardown`).
+(`@hinziel teardown`).
 
 **How it maps.**
 
@@ -2467,14 +2467,14 @@ Verified on production`, or earlier on a comment that says "teardown"
 
 ### 12.2 A preview that needs a human: Google login
 
-**The setup.** BlankTracker logs users in with Google OAuth only. Google
+**The setup.** The same web app logs users in with Google OAuth only. Google
 checks every redirect URI against a list on the OAuth client, accepts no
 wildcards, and offers no API to edit that list. Each preview has new
 hostnames, so until someone adds them, nobody can log in to it.
 
 **What the factory delivers.** As soon as the environment exists, a message on the
 Trello card and in a Slack channel says exactly which two URIs to add to the
-"BlankTracker previews" OAuth client. The run carries on. It waits only before
+"previews" OAuth client. The run carries on. It waits only before
 `publish`, the step that tells testers the environment is ready, until
 someone runs `approve`.
 
@@ -2495,7 +2495,7 @@ someone runs `approve`.
   tell on resume whether the human acted, and `Outcome.ManualSteps` comes from
   the agent, at the end. A request for a human that starts early and blocks
   late is a concept of its own ([Human actions](#human-actions)).
-- **The app or the provider can ask.** Google login is BlankTracker's need,
+- **The app or the provider can ask.** Google login is the app's need,
   not DigitalOcean's, so this action comes from the factory. A provider with
   its own manual step (a sandbox lease an admin approves) sets
   `Environment.Actions` instead.
@@ -2504,11 +2504,11 @@ someone runs `approve`.
 
 **Then the human action went away.** On the first real runs the action
 worked, and it still meant a person in Google Cloud Console for every
-preview. BlankTracker's login is stateless (Socialite's `stateless()`) and
+preview. The app's login is stateless (Socialite's `stateless()`) and
 its redirect URI comes from one setting, so every environment that opts in
 now shares one callback host, an **OAuth relay**
-(`auth-relay.blanktracker.com`) whose two callback URLs were registered
-once. When a login starts, a ten-minute cookie on `.blanktracker.com`,
+(`auth-relay.example.com`) whose two callback URLs were registered
+once. When a login starts, a ten-minute cookie on `.example.com`,
 `oauth_return`, names the host it started on, and the relay sends Google's
 callback there, path and query unchanged, to hosts under the domain only.
 The owner chose to make it independent of Hinziel: the app sets the cookie
@@ -2522,9 +2522,9 @@ can't serve (state kept in a session cookie on the app's own host, say).
 
 ### 12.3 A factory for an app that wasn't built for it
 
-**The setup.** BlankTracker as it really is, not as Scenario A first imagined
-it: API and SPA in one repository root, the SPA on Cloudflare Workers (not
-Pages), three hostnames per environment, no preview domain, a `CLAUDE.md`
+**The setup.** The same web app as it really was, not as Scenario A first
+imagined it: API and SPA in one repository root, the SPA on Cloudflare
+Workers (not Pages), three hostnames per environment, no preview domain, a `CLAUDE.md`
 written for non-developers who drive Claude by hand, and a nightly schedule
 that spends money on third-party APIs.
 
@@ -2539,7 +2539,7 @@ only addition to the repository is the factory, in `hinziel/`.
 | `.env` read through `env_file` | written by `deploy/dockercompose` from a template in the factory, with no third-party keys |
 | `cloudflare-build.sh`, which reads `API_URL` and `NOVA_URL` | run by `deploy/cfworkers` with the variables Cloudflare's CI would set |
 | `wrangler.jsonc` naming production Workers | used as it is; `--name` points the upload at a previews-only Worker |
-| Production zone `blanktracker.com`, no `SESSION_DOMAIN` | preview hostnames `hz-*` in that zone, guarded by `AllowedNames` |
+| Production zone `example.com`, no `SESSION_DOMAIN` | preview hostnames `hz-*` in that zone, guarded by `AllowedNames` |
 | `CLAUDE.md`: "push to `vibe`", "ask before every git operation" | overridden by the factory's workflow in the agent's system prompt |
 
 **Design points this case confirms.**

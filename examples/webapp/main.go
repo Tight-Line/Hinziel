@@ -1,4 +1,4 @@
-// Command blanktracker is the factory of README.md's Scenario A, built from
+// Command webapp is the factory of README.md's Scenario A, built from
 // the ready-made components. It keeps the README honest: it's compiled with
 // the rest of the module, so a change that breaks the README breaks the build.
 package main
@@ -26,9 +26,9 @@ import (
 
 func main() {
 	const (
-		zone          = "blanktracker.com"
-		previewWorker = "blanktracker-frontend-preview"
-		workers       = "blanktracker" // the account's workers.dev subdomain
+		zone          = "example.com"
+		previewWorker = "webapp-frontend-preview"
+		workers       = "acme" // the account's workers.dev subdomain
 		oauthRelay    = "https://auth-relay." + zone
 	)
 	previewURL := func(suffix string) func(*env.Environment) string {
@@ -37,7 +37,7 @@ func main() {
 	board := trello.New(trello.Options{
 		APIKey: hinziel.Env("TRELLO_API_KEY"),
 		Token:  hinziel.Env("TRELLO_TOKEN"),
-		Board:  "FbGOL7Wb",
+		Board:  "aB3dE5fG",
 		Stages: map[tracker.Stage]trello.Stage{
 			tracker.StageInProgress: {List: "In progress"},
 			tracker.StageInReview:   {List: "Deployed to QA / staging"},
@@ -46,12 +46,12 @@ func main() {
 	})
 
 	hinziel.Main(hinziel.Factory{
-		Name:    "blanktracker",
+		Name:    "webapp",
 		Tracker: board,
 		Repos: []hinziel.Repo{{
 			Name:         "app",
 			TargetBranch: "develop",
-			Forge:        gitlab.New(gitlab.Options{Project: "blanktracker/app", Token: hinziel.Env("GITLAB_TOKEN")}),
+			Forge:        gitlab.New(gitlab.Options{Project: "acme/webapp", Token: hinziel.Env("GITLAB_TOKEN")}),
 		}},
 		Agent:   claudecode.New(claudecode.Options{Model: "claude-opus-5-5", MaxTurns: 200}),
 		EnvName: func(t *tracker.Ticket) string { return "hz-" + strings.ToLower(t.Key) },
@@ -72,7 +72,7 @@ func main() {
 			{Name: "api", Repo: "app", Deployer: dockercompose.New(dockercompose.Options{
 				Files:    []string{"vibe.docker-compose.yaml"},
 				Override: "services:\n  cron:\n    profiles: [disabled]\n",
-				EnvFile:  "ONSOCIAL_DISABLED=true\nSCRAPECREATORS_DISABLED=true\nMAIL_MAILER=log\n",
+				EnvFile:  "SOCIAL_API_DISABLED=true\nSCRAPER_API_DISABLED=true\nMAIL_MAILER=log\n",
 				Env: func(e *env.Environment) map[string]string {
 					return map[string]string{
 						"APP_URL":              e.Endpoints["api"],
@@ -85,7 +85,7 @@ func main() {
 						Token: hinziel.Env("CLOUDFLARE_CERT_TOKEN"), Zone: zone, AllowedNames: "hz-*",
 					}),
 					Hostnames: dockercompose.EndpointHosts("api", "nova"),
-					Upstream:  "nginx:80", Network: "blanktracker",
+					Upstream:  "nginx:80", Network: "webapp",
 					ReturnCookie: &dockercompose.ReturnCookie{Domain: "." + zone, Paths: []string{"/auth/google", "/api/auth/google"}},
 				},
 				PostDeploy: []dockercompose.Exec{{Service: "app", Command: "php artisan migrate --force"}},
@@ -109,7 +109,7 @@ func main() {
 		Sandbox:  &hinziel.Sandbox{Docker: true},
 		Teardown: hinziel.Teardown{WhenDone: true},
 		Triggers: []hinziel.Trigger{{Name: "trello", Trigger: trellocomments.New(trellocomments.Options{
-			APIKey: hinziel.Env("TRELLO_API_KEY"), Token: hinziel.Env("TRELLO_TOKEN"), Board: "FbGOL7Wb",
+			APIKey: hinziel.Env("TRELLO_API_KEY"), Token: hinziel.Env("TRELLO_TOKEN"), Board: "aB3dE5fG",
 		})}},
 		Notifiers: []hinziel.Notifier{
 			{On: append(notify.Problems, notify.EventEnvironmentDestroyed), Notifier: ticket.New(board)},
