@@ -226,6 +226,21 @@ func TestProfileRecord(t *testing.T) {
 	}
 }
 
+// A kept profile no patch changes is recorded like any other.
+func TestProfileRecordOfAKeptProfile(t *testing.T) {
+	f, e, src, _ := preparedFixture(t, map[string]string{warehouse: profileSource},
+		PrepareOptions{Keep: []string{defaultDir + warehouse}})
+	f.setProfile(e.State[StateUsername], "Warehouse", profileDeployed)
+	f.deploy(e, src)
+	r, err := readProfileRecord(e.ID, e.State[stateRevision])
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(r.Members["Profile"], []string{"Warehouse"}) {
+		t.Errorf("manifest: %v", r.Members)
+	}
+}
+
 func TestDestroyForgetsTheProfiles(t *testing.T) {
 	f, e, _, _ := profileFixture(t)
 	if err := f.org.Destroy(f.ctx, e); err != nil {

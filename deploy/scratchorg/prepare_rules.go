@@ -303,7 +303,7 @@ func (p *plan) changeFile(c component, opts PrepareOptions, absent absentSet, ke
 	if c.kind == "profile" && !kept {
 		rules = append(rules, rule{reasonDefaultApp, defaultApp, false})
 	}
-	if len(rules) == 0 {
+	if len(rules) == 0 && c.kind != "profile" { // docs has every profile, also one that's kept
 		return nil
 	}
 	data, err := os.ReadFile(filepath.Join(p.dir, filepath.FromSlash(c.file)))
