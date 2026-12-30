@@ -3,6 +3,7 @@ package hinziel
 import (
 	"time"
 
+	"github.com/Tight-Line/hinziel/agent"
 	"github.com/Tight-Line/hinziel/env"
 	"github.com/Tight-Line/hinziel/internal/engine"
 	"github.com/Tight-Line/hinziel/internal/sandbox"
@@ -15,7 +16,7 @@ func (f *Factory) sandboxContents() sandbox.Contents {
 	if f.Sandbox == nil {
 		return sandbox.Contents{}
 	}
-	return sandbox.Contents{Docker: f.Sandbox.Docker, Dockerfile: f.Sandbox.Dockerfile}
+	return sandbox.Contents{Docker: f.Sandbox.Docker, Browser: agent.UsesBrowser(f.Agent), Dockerfile: f.Sandbox.Dockerfile}
 }
 
 // project converts a validated factory into the engine's form.

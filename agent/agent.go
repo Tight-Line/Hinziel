@@ -63,6 +63,19 @@ type Sandbox interface {
 	Wrap(ctx context.Context, cmd *exec.Cmd) error
 }
 
+// BrowserUser is optional: an agent component whose agent has a browser of
+// its own to look at the environment with. Its sandbox gets one installed,
+// and its prompt says how to log in ($HINZIEL_BIN browser-login).
+type BrowserUser interface {
+	UsesBrowser() bool
+}
+
+// UsesBrowser reports whether a is a BrowserUser that uses one.
+func UsesBrowser(a Agent) bool {
+	b, ok := a.(BrowserUser)
+	return ok && b.UsesBrowser()
+}
+
 type sandboxedKey struct{}
 
 // WithSandbox records in ctx, for an agent component's Check, whether the
@@ -98,8 +111,18 @@ type Outcome struct {
 	// Ignored means the feedback asked nothing of the agent (people talking
 	// among themselves, a thanks): it changed nothing, and the run ends
 	// without posting anything. Only in an iteration.
-	Ignored bool  `json:"ignored,omitempty"`
-	Usage   Usage `json:"usage"`
+	Ignored bool `json:"ignored,omitempty"`
+	// Screenshots show the change, for the people on the ticket. The engine
+	// posts them there if the tracker can hold pictures (tracker.ImagePoster).
+	Screenshots []Screenshot `json:"screenshots,omitempty"`
+	Usage       Usage        `json:"usage"`
+}
+
+// Screenshot is a picture the agent took of its change.
+type Screenshot struct {
+	Path    string `json:"path"` // a PNG, JPEG or WebP file inside Task.TempDir; the engine posts no other
+	Caption string `json:"caption"`
+	URL     string `json:"url,omitempty"` // where the tracker shows it, set by the engine
 }
 
 type Usage struct {

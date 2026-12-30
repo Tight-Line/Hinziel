@@ -3,6 +3,9 @@ package claudecode
 import (
 	"context"
 	"errors"
+	"io"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -27,6 +30,10 @@ case "$FAKE_SCENARIO" in
 ok)
   printf '%s' '{"summary":"Added CSV export.","commit_message":"T-1: CSV","manual_steps":["Set EXPORT_BUCKET"],"question":""}' > "$HINZIEL_OUTCOME"
   say '{"type":"result","subtype":"success","is_error":false,"result":"All done.","num_turns":7,"total_cost_usd":1.25,"usage":{"input_tokens":100,"cache_read_input_tokens":900,"output_tokens":50}}' ;;
+screenshots)
+  say '{"type":"assistant","message":{"content":[{"type":"tool_use","name":"mcp__browser__browser_navigate","input":{"url":"https://org.test/frontdoor.jsp?otp=s3cret"}}]}}'
+  printf '%s' '{"summary":"Added a field.","screenshots":[{"file":"new-field.png","caption":"The new field"},{"file":"../../../etc/passwd"}]}' > "$HINZIEL_OUTCOME"
+  say '{"type":"result","subtype":"success","is_error":false,"result":"Done."}' ;;
 question)
   printf '%s' '{"summary":"","question":"Which columns should the export have?"}' > "$HINZIEL_OUTCOME"
   say '{"type":"result","subtype":"success","is_error":false,"result":"I need input."}' ;;
@@ -255,5 +262,46 @@ func TestReplyAndIgnored(t *testing.T) {
 	}
 	if !strings.Contains(a.systemPrompt(), `"ignored": false`) {
 		t.Error("the system prompt doesn't document the new fields")
+	}
+}
+
+// TestIntegrationBrowser has real Claude Code look at a page and take a
+// screenshot of it.
+func TestIntegrationBrowser(t *testing.T) {
+	if os.Getenv("HINZIEL_IT_CLAUDECODE_BROWSER") == "" {
+		t.Skip("set HINZIEL_IT_CLAUDECODE_BROWSER=1 (as HINZIEL_IT_CLAUDECODE, and needs playwright-mcp and its Chromium)")
+	}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/html")
+		io.WriteString(w, "<h1>Export</h1><button>Download the pelican report</button>")
+	}))
+	defer srv.Close()
+	dir, tmp := t.TempDir(), t.TempDir()
+	if out, err := exec.Command("git", "init", "-q", dir).CombinedOutput(); err != nil {
+		t.Fatal(string(out))
+	}
+	var log strings.Builder
+	out, err := New(Options{MaxTurns: 20, Browser: true}).Implement(context.Background(), &agent.Task{
+		Workdir: dir,
+		TempDir: tmp,
+		Repos:   []agent.Checkout{{Name: "scratch", Path: dir}},
+		Prompt:  "The change is already made and deployed to your environment, " + srv.URL + ". Check it in the browser and report what the button says. Change no files.",
+		Env:     os.Environ(),
+		Log:     &log,
+	})
+	t.Log(log.String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(out.Summary, "pelican") || len(out.Screenshots) == 0 {
+		t.Fatalf("outcome %+v", out)
+	}
+	for _, s := range out.Screenshots {
+		if data, err := os.ReadFile(s.Path); err != nil || !strings.HasPrefix(http.DetectContentType(data), "image/") {
+			t.Errorf("%s: %v", s.Path, err)
+		}
+	}
+	if left, _ := exec.Command("git", "-C", dir, "status", "--porcelain").Output(); len(left) > 0 {
+		t.Errorf("left in the repository:\n%s", left)
 	}
 }

@@ -46,6 +46,9 @@ func TestDockerfile(t *testing.T) {
 	}
 	full := Dockerfile(Contents{Docker: true, Dockerfile: "RUN apt-get install -y php-cli"})
 	docker, factory, entry := strings.Index(full, "docker-ce"), strings.Index(full, "php-cli"), strings.Index(full, "ENTRYPOINT")
+	if strings.Contains(full, "playwright") || !strings.Contains(Dockerfile(Contents{Browser: true}), "playwright/mcp") {
+		t.Error("the browser must be there exactly when asked for")
+	}
 	if docker < 0 || factory < docker || entry < factory {
 		t.Errorf("want base, Docker, the factory's lines, entrypoint:\n%s", full)
 	}

@@ -11,7 +11,8 @@
 // It implements StageMover (puts the label named for the stage on the issue,
 // and takes the other stages' labels off; with a Project, it also moves the
 // issue to the stage's column on that board) and DoneChecker (the issue is
-// closed or deleted, or has StageDone's label). There is no Linker: the pull
+// closed or deleted, or has StageDone's label), and ImagePoster with a
+// ScreenshotsBranch. There is no Linker: the pull
 // request's description links the issue, and GitHub shows that on the issue.
 //
 // # Credentials
@@ -57,6 +58,14 @@ type Options struct {
 	Stages map[tracker.Stage]string
 	// Project, optional: a board whose columns follow the stages too.
 	Project *Project
+	// ScreenshotsBranch, optional, is a branch of the repository where the
+	// agent's screenshots are kept, so comments can show them: GitHub has no
+	// API for attaching pictures to an issue. Hinziel creates it, with no
+	// history in common with the code, and never opens a pull request from
+	// it. Whoever can read the repository can see them, for as long as the
+	// branch exists. "" = no screenshots. The token needs Contents set to
+	// read and write.
+	ScreenshotsBranch string
 	// BaseURL of the API; "" = https://api.github.com. For GitHub Enterprise
 	// Server it's https://<host>/api/v3.
 	BaseURL string
@@ -77,6 +86,7 @@ var (
 	_ tracker.StageMover  = (*Tracker)(nil)
 	_ tracker.DoneChecker = (*Tracker)(nil)
 	_ tracker.Lister      = (*Tracker)(nil)
+	_ tracker.ImagePoster = (*Tracker)(nil)
 	_ core.Checker        = (*Tracker)(nil)
 )
 
@@ -328,13 +338,17 @@ func (t *Tracker) Check(ctx context.Context) error {
 		return err
 	}
 	var r struct {
-		HasIssues bool `json:"has_issues"`
+		HasIssues     bool   `json:"has_issues"`
+		DefaultBranch string `json:"default_branch"`
 	}
 	if err := t.api.Do(ctx, http.MethodGet, t.repoPath(), nil, nil, &r); err != nil {
 		return fmt.Errorf("repository %s: %w", t.opts.Repo, err)
 	}
 	if !r.HasIssues {
 		return fmt.Errorf("repository %s has issues turned off (Settings → General → Features)", t.opts.Repo)
+	}
+	if b := t.opts.ScreenshotsBranch; b != "" && b == r.DefaultBranch {
+		return errDefaultBranch(b)
 	}
 	if t.opts.Project != nil {
 		if err := t.checkBoard(ctx); err != nil {

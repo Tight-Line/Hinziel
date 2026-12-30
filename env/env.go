@@ -23,7 +23,8 @@ type Lister interface {
 
 // Opener is optional: a link that opens the environment logged in, such as
 // a Salesforce org's frontdoor link, for a person trying the change
-// (trigger/board's Log in). The link carries a session: hand it out when
+// (trigger/board's Log in), or for the agent's own browser
+// ($HINZIEL_BIN browser-login). The link carries a session: hand it out when
 // asked, never store it or show it where others can see it.
 type Opener interface {
 	OpenURL(ctx context.Context, e *Environment) (string, error)

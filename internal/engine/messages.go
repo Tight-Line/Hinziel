@@ -87,6 +87,9 @@ func prompt(p *Project, r *run.Run, task *agent.Task) string {
 			b.WriteString("- Changes you make directly in the environment are not in git. Run `$HINZIEL_BIN retrieve` to pull them into your checkout, then review, commit and push them. `$HINZIEL_BIN deploy` refuses to run while such changes are not committed.\n")
 		}
 	}
+	if _, ok := p.Provisioner.(env.Opener); ok && agent.UsesBrowser(p.Agent) {
+		b.WriteString("- To look at your environment in your browser, run `$HINZIEL_BIN browser-login` once you have one. It prints a link that opens the environment logged in; get a new one each time. Whoever has the link is logged in, so never put it in a commit, a comment, your summary or a screenshot.\n")
+	}
 	if task.Previous == nil {
 		b.WriteString("- If the ticket only asks a question (how something works, why it behaves as it does), answer it as your reply and change nothing.\n")
 	}
@@ -270,10 +273,10 @@ func resultMessage(p *Project, r *run.Run) core.Message {
 		// A reply answers the people on the ticket; the summary is in the
 		// change request's description. It speaks for itself: "ready for
 		// review" would be wrong for an answer.
-		msg.Body = strings.TrimSpace(r.Outcome.Reply) + "\n\n" + msg.Body
+		msg.Body = strings.TrimSpace(r.Outcome.Reply) + "\n\n" + screenshots(r) + msg.Body
 		msg.Title = ""
 	} else if r.Outcome != nil && strings.TrimSpace(r.Outcome.Summary) != "" {
-		msg.Body = strings.TrimSpace(r.Outcome.Summary) + "\n\n" + msg.Body
+		msg.Body = strings.TrimSpace(r.Outcome.Summary) + "\n\n" + screenshots(r) + msg.Body
 	}
 	return msg
 }

@@ -15,6 +15,7 @@ import (
 // image (git, ssh, Node, Claude Code).
 type Contents struct {
 	Docker     bool   // a Docker daemon of its own, with Compose
+	Browser    bool   // Chromium and Playwright's MCP server, for the agent
 	Dockerfile string // lines appended to the image
 }
 

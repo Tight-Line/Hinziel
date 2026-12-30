@@ -52,6 +52,11 @@ type Options struct {
 	MaxTurns int    // 0 = Claude Code's default
 	// Instructions are appended to Hinziel's system prompt.
 	Instructions string
+	// Browser gives the agent a headless Chromium, through Playwright's MCP
+	// server, to look at the pages its change touches and take screenshots
+	// of them. In a sandbox it's installed for you. Without one, the
+	// factory's host or image needs it: see internal/sandbox/browser.Dockerfile.
+	Browser bool
 	// Args are extra command-line arguments, e.g. {"--mcp-config", "mcp.json"}.
 	Args []string
 	// Command is the claude executable; nil = {"claude"}.
@@ -64,6 +69,8 @@ type Agent struct{ opts Options }
 var (
 	_ agent.Agent  = (*Agent)(nil)
 	_ core.Checker = (*Agent)(nil)
+
+	_ agent.BrowserUser = (*Agent)(nil)
 )
 
 // New returns a Claude Code agent.
@@ -95,6 +102,10 @@ type outcomeFile struct {
 	Question      string   `json:"question"`
 	Reply         string   `json:"reply"`
 	Ignored       bool     `json:"ignored"`
+	Screenshots   []struct {
+		File    string `json:"file"`
+		Caption string `json:"caption"`
+	} `json:"screenshots"`
 }
 
 // Implement runs Claude Code on the task.
@@ -107,13 +118,29 @@ func (a *Agent) Implement(ctx context.Context, task *agent.Task) (*agent.Outcome
 	defer os.RemoveAll(tmp)
 	outcomePath := filepath.Join(tmp, "outcome.json")
 
+	system, shots := a.systemPrompt(), ""
+	if a.opts.Browser {
+		// Kept after the agent is done: the engine posts them from here.
+		if shots, err = os.MkdirTemp(task.TempDir, "screenshots-"); err != nil {
+			return nil, err
+		}
+		system += "\n\n" + fmt.Sprintf(browserPrompt, shots)
+	}
+
 	cmdline := a.command()
 	args := append(cmdline[1:],
 		"-p",
 		"--output-format", "stream-json", "--verbose",
 		"--permission-mode", "bypassPermissions",
-		"--append-system-prompt", a.systemPrompt(),
+		"--append-system-prompt", system,
 	)
+	if a.opts.Browser {
+		config, err := browserConfig(shots, task.Sandbox != nil)
+		if err != nil {
+			return nil, err
+		}
+		args = append(args, "--mcp-config", config)
+	}
 	if a.opts.Model != "" {
 		args = append(args, "--model", a.opts.Model)
 	}
@@ -202,6 +229,12 @@ func (a *Agent) Implement(ctx context.Context, task *agent.Task) (*agent.Outcome
 	out.ManualSteps = of.ManualSteps
 	out.Reply = strings.TrimSpace(of.Reply)
 	out.Ignored = of.Ignored
+	if a.opts.Browser {
+		for _, s := range of.Screenshots {
+			// Its name only: they're all in one directory.
+			out.Screenshots = append(out.Screenshots, agent.Screenshot{Path: filepath.Join(shots, filepath.Base(s.File)), Caption: s.Caption})
+		}
+	}
 	return out, nil
 }
 
@@ -229,6 +262,9 @@ func (a *Agent) Check(ctx context.Context) error {
 	}
 	if !agent.InSandbox(ctx) {
 		errs = append(errs, core.NeedTools(a.command()[0]))
+		if a.opts.Browser {
+			errs = append(errs, core.NeedTools(browserServer))
+		}
 	}
 	return errors.Join(errs...)
 }
@@ -282,7 +318,7 @@ func transcribe(r io.Reader, log io.Writer) *result {
 				case "text":
 					fmt.Fprintf(log, "claude: %s\n", strings.TrimSpace(c.Text))
 				case "tool_use":
-					fmt.Fprintf(log, "claude → %s %s\n", c.Name, clip(string(c.Input), 300))
+					fmt.Fprintf(log, "claude → %s %s\n", c.Name, clip(loggable(c.Name, string(c.Input)), 300))
 				}
 			}
 		case "user":

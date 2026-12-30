@@ -667,6 +667,7 @@ func (x *execution) publish(ctx context.Context) error {
 			return fmt.Errorf("repo %s: %w", cfg.Name, err)
 		}
 	}
+	x.postScreenshots(ctx)
 	if err := x.p.Tracker.Comment(ctx, x.ticketID(), resultMessage(x.p, x.r)); err != nil {
 		return err
 	}

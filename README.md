@@ -408,8 +408,13 @@ the run in `HINZIEL_RUN_ID` and the engine's socket in `HINZIEL_SOCKET`:
 - **`$HINZIEL_BIN retrieve`** pulls changes made directly in the environment
   (e.g. Salesforce clicks) into the working tree, for the agent to review,
   commit and push.
+- **`$HINZIEL_BIN environment`** creates the environment if there's none yet
+  (`LazyEnvironment`), and prints its addresses.
+- **`$HINZIEL_BIN browser-login`** prints a link that opens the environment
+  logged in, for [the agent's browser](#the-agents-browser), where the
+  provisioner can make one (`env.Opener`).
 
-Both commands send their request to the running engine, which listens only
+These commands send their request to the running engine, which listens only
 while `implement` runs. They don't call the components themselves, so the
 agent never holds the factory's credentials, the engine enforces the deploy
 rules above whatever the agent's prompt says, it records every deployment in
@@ -667,7 +672,7 @@ and the plain data types around it.
 | Package | Defines | Imports (Hinziel) |
 |---|---|---|
 | [`core`](./core) | `Message`, `Link`, `NeedsInputError`, `RetryableError`, `WaitError`, `Checker`, `NeedTools` | — |
-| [`tracker`](./tracker/tracker.go) | `Tracker` + optional `StageMover`, `Linker`, `AttachmentFetcher`, `DoneChecker`; `Ticket`, `TicketRef`, `Stage` | core |
+| [`tracker`](./tracker/tracker.go) | `Tracker` + optional `StageMover`, `Linker`, `AttachmentFetcher`, `ImagePoster`, `DoneChecker`; `Ticket`, `TicketRef`, `Stage` | core |
 | [`forge`](./forge/forge.go) | `Forge` + optional `ChangeRequestUpdater`; `GitRemote`, `ChangeRequest`, `ChangeRequestInput` | core |
 | [`agent`](./agent/agent.go) | `Agent`; `Task`, `Checkout`, `Outcome`, `Usage` | tracker, env |
 | [`env`](./env/env.go) | `Provisioner` + optional `Lister`; `Spec`, `Environment` (with `Endpoints`, `Actions`), `Host`, `SSHAccess`, `Action` | — |
@@ -1144,7 +1149,8 @@ hinziel.Main(hinziel.Factory{
 	Agent: claudecode.New(claudecode.Options{
 		Model:      "claude-opus-5-5",
 		Skills:     []string{"forcedotcom/sf-skills"},
-		MCPServers: []string{"salesforce-dx", "playwright"}, // playwright = headless browser for clicks
+		MCPServers: []string{"salesforce-dx"},
+		Browser:    true, // to check its change on the page, and for clicks
 	}),
 	Instructions: "Prefer writing metadata over clicking. Click in the scratch org only when " +
 		"writing the metadata by hand is impractical. Never touch any other org.",
@@ -1396,6 +1402,8 @@ learns from.
 # used by the agent inside a run (engine found via $HINZIEL_SOCKET)
 $HINZIEL_BIN deploy                    # deploy every repo's pushed HEAD to the run's environment
 $HINZIEL_BIN retrieve                  # pull environment changes into the working tree
+$HINZIEL_BIN environment               # create the environment if there's none yet, and print its addresses
+$HINZIEL_BIN browser-login             # print a link that opens the environment logged in
 ```
 
 `--factory` is only needed when the binary holds more than one factory.
@@ -1453,7 +1461,7 @@ the user before calling them.
 
 **The plugin.** A Claude Code plugin bundles the server with skills: the
 build-a-factory skill, what to do on a new project, the known traps of the
-platform (for Salesforce, the sfplay trial's `FRICTION.md`), and when to ask
+platform, and when to ask
 before acting.
 
 **The same tools as the hosted agent.** The hosted agent
@@ -1815,6 +1823,36 @@ Removing the sandbox removes whatever the agent left running, so a factory
 has nothing to clean up after the agent. (Before the sandbox, factories
 stopped the agent's dev stack with a `Cleanup` component; it is gone.)
 
+### The agent's browser
+
+A deploy that succeeds doesn't show that a page works. With
+`claudecode.Options{Browser: true}` the agent gets a headless Chromium,
+through [Playwright's MCP server](https://github.com/microsoft/playwright-mcp).
+After its last deploy it looks at the pages its change shows on, tries the
+change there, and says in its summary what it checked and what it couldn't.
+
+- **Installing it.** A [sandbox](#the-agents-sandbox) gets it on its own, which
+  adds about 1 GB to the image. Without a sandbox, the factory's host or image
+  needs it: copy the lines of
+  [`browser.Dockerfile`](./internal/sandbox/browser.Dockerfile). `check` says
+  if it's missing.
+- **Logging in.** `$HINZIEL_BIN browser-login` prints a link that opens the
+  run's own environment logged in, if its provisioner implements `env.Opener`,
+  as `deploy/scratchorg` does. The engine makes the link, so the agent holds
+  no credentials and can't get one for another environment. The run's log
+  leaves out the query of every address the browser opens.
+- **Screenshots.** The agent lists the ones that show the change, each with a
+  caption (`Outcome.Screenshots`), and the engine puts up to six in the
+  result's comment, if the tracker implements `tracker.ImagePoster`. Only
+  pictures from the agent's own directory are posted. One that can't be
+  posted never fails a run.
+- **On GitHub,** which has no API for attaching pictures to an issue, set
+  `ScreenshotsBranch` in `tracker/github`, e.g. `"hinziel/screenshots"`.
+  Hinziel creates that branch, with no history in common with the code, and
+  comments show the pictures from there. Whoever can read the repository can
+  see them, and they stay until the branch is deleted, so use it only where
+  environments hold invented or anonymized data.
+
 ---
 
 ## 8. Testing strategy
@@ -1832,7 +1870,8 @@ stopped the agent's dev stack with a `Cleanup` component; it is gone.)
   tests run its suite against an `httptest` fake of its API, and remote
   commands run locally through `remotetest.LocalSSH`. The switches:
   `HINZIEL_IT_TRELLO`, `HINZIEL_IT_GITLAB`, `HINZIEL_IT_GITHUB`,
-  `HINZIEL_IT_CLOUDFLARE`, `HINZIEL_IT_DIGITALOCEAN`, `HINZIEL_IT_SLACK` and `HINZIEL_IT_CLAUDECODE`;
+  `HINZIEL_IT_CLOUDFLARE`, `HINZIEL_IT_DIGITALOCEAN`, `HINZIEL_IT_SLACK`, `HINZIEL_IT_CLAUDECODE` and
+  `HINZIEL_IT_CLAUDECODE_BROWSER`;
   each test's skip message names the credentials it needs. Components written by teams or
   agents run the same suites, which is what makes writing your own component
   safe (§5).
@@ -1851,7 +1890,7 @@ stopped the agent's dev stack with a `Cleanup` component; it is gone.)
 | M4 | [Iteration](#iteration): the factory takes feedback from comments on the ticket and iterates on the same branch, environment and MRs, replying on the ticket. Done for GitHub ✅ (`Comment.Mine`, `Task.Previous`/`Feedback`, `Outcome.Reply`/`Ignored`, `trigger/githubcomments` following finished issues). Left: Trello (`Mine` in `tracker/trello`, iterations in `trigger/trellocomments`), and BlankTracker's factory on it |
 | M5 | Scenario B: `tracker/jira`, `forge/forgejo`, `deploy/sshnginx` |
 | M6 | Gates/approve, hardening |
-| M7 | Scenario C: `forge/github` ✅, `tracker/github` ✅ (issues), `trigger/githubcomments` ✅ (with answers), the Dev Hub login asked for on the ticket ✅, `deploy/scratchorg` ✅, `retrieve` step, browser tooling for `agent/claudecode` |
+| M7 | Scenario C: `forge/github` ✅, `tracker/github` ✅ (issues), `trigger/githubcomments` ✅ (with answers), the Dev Hub login asked for on the ticket ✅, `deploy/scratchorg` ✅, `retrieve` step, [the agent's browser](#the-agents-browser) ✅ |
 | M8 | Scenario D: the core changes D2–D5 (D1, lazy branches, is done), `env/k8snamespace`, `deploy/helm` |
 | M9 | [MCP server and Claude plugin](#mcp-server-and-claude-plugin-planned): `<factory> mcp` with the tools above, `retrieve` outside a run, and a Claude Code plugin with the skills. Accepted when a consultant goes from "copy the org I have open" to a working scratch org from chat, on an org they haven't seen before |
 | M10 | [Checks](#checks-planned): the `verify` step, D4's `forge.CheckReader` for GitHub and GitLab, checks declared in the factory (workspace commands, CI status, suites against the environment), retries through the agent, and the results on the MR and the ticket. Accepted when BlankTracker's factory refuses to call a change ready while `./toolkit check` fails |
@@ -2730,12 +2769,12 @@ it would deploy to production".
 - **Paid managed packages** may not install in the consultant's scratch
   orgs without a licence arrangement with the package's vendor.
 - **The first day on a project is the expensive one.** Converting an
-  unfamiliar org into source is where most problems appeared in the sfplay
-  trial (its `FRICTION.md`). It happens on every new client, so it has to
+  unfamiliar org into source is where most problems appeared in our first
+  trial, on a practice org. It happens on every new client, so it has to
   be fast.
 
 **What the first real org showed (2026-12).** The first client org tried
-after the sfplay trial: production built by clicking in Setup, NPSP and
+after a practice org: production built by clicking in Setup, NPSP and
 DLRS, a few unlocked flow-component packages, about 4,200 components after
 pruning. We had read access to its metadata and nothing else: no admin, no
 sandbox, no production change. Turning it into a scratch org that builds

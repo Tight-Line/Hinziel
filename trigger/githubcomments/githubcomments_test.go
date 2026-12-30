@@ -261,11 +261,11 @@ func TestMentionsStartRuns(t *testing.T) {
 }
 
 func TestMentionOption(t *testing.T) {
-	tr, f := newTest(t, Options{Mention: "@sfplay"})
+	tr, f := newTest(t, Options{Mention: "@practice"})
 	d := &fakeDispatcher{}
 	start(t, tr, d)
 	f.comment("ante", "1", "@hinziel implement")
-	f.comment("ante", "2", "@sfplay, have a look")
+	f.comment("ante", "2", "@practice, have a look")
 	eventually(t, "a reaction", func() bool { return len(f.reactions()) == 1 })
 	if want := []string{"2 by github:ante"}; !slices.Equal(d.requests(), want) {
 		t.Errorf("runs requested: %v, want %v", d.requests(), want)

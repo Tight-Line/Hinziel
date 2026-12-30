@@ -97,7 +97,7 @@ func newTest(t *testing.T) (*httptest.Server, *fakeTickets, *fakeDispatcher) {
 		"5": {ID: "r5", Status: run.StatusNeedsInput, StartedAt: now.Add(-time.Minute)},
 		"6": {ID: "r6", Status: run.StatusCancelled, UpdatedAt: now.Add(-time.Hour)},
 	}}
-	b := New(Options{Tickets: tickets, Title: "sfplay"})
+	b := New(Options{Tickets: tickets, Title: "practice"})
 	b.now = func() time.Time { return now }
 	mux := http.NewServeMux()
 	if err := b.Start(context.Background(), d, mux); err != nil {

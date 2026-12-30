@@ -15,6 +15,7 @@ import (
 
 	"github.com/Tight-Line/hinziel/core"
 	"github.com/Tight-Line/hinziel/deploy"
+	"github.com/Tight-Line/hinziel/env"
 )
 
 // The agent's `deploy` and `retrieve` commands reach the executing engine
@@ -48,6 +49,7 @@ func (x *execution) serveSocket(ctx context.Context) (*socketServer, error) {
 	mux.HandleFunc("POST /deploy", x.handle(x.agentDeploy))
 	mux.HandleFunc("POST /retrieve", x.handle(x.agentRetrieve))
 	mux.HandleFunc("POST /environment", x.handle(x.agentEnvironment))
+	mux.HandleFunc("POST /browser-login", x.handle(x.agentBrowserLogin))
 	s := &socketServer{path: path, srv: &http.Server{
 		Handler:     mux,
 		BaseContext: func(net.Listener) context.Context { return ctx },
@@ -101,6 +103,23 @@ func (x *execution) agentEnvironment(ctx context.Context) ([]string, error) {
 		lines = append(lines, fmt.Sprintf("- %s: %s", name, e.Endpoints[name]))
 	}
 	return lines, nil
+}
+
+// agentBrowserLogin gives the agent a link that opens its own environment
+// logged in, for its browser. The link carries a session, so it's never logged.
+func (x *execution) agentBrowserLogin(ctx context.Context) ([]string, error) {
+	o, ok := x.p.Provisioner.(env.Opener)
+	if !ok {
+		return nil, errors.New("this project's environments have no login link: open their addresses")
+	}
+	if x.r.Environment == nil {
+		return nil, errors.New("there is no environment yet: run `$HINZIEL_BIN environment` first")
+	}
+	u, err := o.OpenURL(ctx, x.r.Environment)
+	if err != nil {
+		return nil, err
+	}
+	return []string{u}, nil
 }
 
 // agentDeploy deploys every repo's pushed HEAD, refusing uncommitted or
@@ -211,8 +230,8 @@ func (x *execution) agentRetrieve(ctx context.Context) ([]string, error) {
 	return lines, nil
 }
 
-// Call sends an agent command ("deploy", "retrieve" or "environment") to the engine
-// listening on socket and returns its output.
+// Call sends an agent command ("deploy", "retrieve", "environment" or
+// "browser-login") to the engine listening on socket and returns its output.
 func Call(ctx context.Context, socket, command string) (string, error) {
 	client := &http.Client{Transport: &http.Transport{
 		DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {

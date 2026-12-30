@@ -203,6 +203,12 @@ real, and knows everything they'll be asked for.
    wherever images get built (`AgentEnv` for the sandbox, the
    environment's first-boot script for previews). See
    `references/friction.md`.
+
+   If the team's changes show on pages, give the agent a browser
+   (`claudecode.Options.Browser`; README, "The agent's browser"). Ask
+   whether screenshots may be kept where everyone who can read the
+   repository sees them, before setting `ScreenshotsBranch`: not if the
+   environment holds real people's data.
 4. **Where the factory runs: start from how the team runs things today.**
    Look first: Kubernetes manifests or Helm charts, Terraform, ECS task
    definitions, a compose file on a server, CI runners. Then ask how they

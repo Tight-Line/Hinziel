@@ -144,9 +144,17 @@ suits teams that already run a sandbox pipeline. But:
 
 Only Salesforce's own developer tools make scratch orgs, and only when the
 user asks. **No one we found makes a throwaway copy of the customer's org
-for each change, tries the change there and deletes it.** We didn't check
-whether any of them looks at the result in a real browser, as Hinziel's
-agent does.
+for each change, tries the change there and deletes it.**
+
+**Looking at the result in a browser isn't an edge by itself** (checked
+2026-12-30, vendor pages only). Cursor, Devin and GitHub Copilot do it for
+web apps, with screenshots or video. For Salesforce, Romy (a Mac app a person
+drives) builds a change, checks it in the org and can attach a screenshot to
+a Jira or Linear ticket; Copado Robotic Testing takes screenshots in test
+jobs of its own. The pages of Gearset Cam, Clientell and SF Agent don't
+mention it. What we didn't find is the whole loop without anyone driving it:
+a comment on an issue in, and out of it a change checked in a fresh copy of
+the org, with screenshots.
 
 **What this shows.** A generic "AI admin for Salesforce" isn't a gap:
 
@@ -360,6 +368,11 @@ Other products:
 - [Clientell: Salesforce AI agents](https://www.getclientell.com/salesforce-ai-agents)
 - [Clientell on G2](https://ai.g2.com/marketplace/tools/clientell)
 - [SF Agent](https://www.sfagent.dev/)
+- [Romy](https://withromy.ai/)
+- [Copado Robotic Testing CLI](https://developer.copado.com/guides/robotic-testing)
+- [Cursor's agents using a computer](https://cursor.com/blog/agent-computer-use)
+- [Devin: testing and recordings](https://docs.devin.ai/work-with-devin/testing-and-recordings)
+- [GitHub Copilot's browser](https://blog.github.com/changelog/2025-07-02-copilot-coding-agent-now-has-its-own-web-browser/)
 - [buildvia.ai](https://buildvia.ai/)
 - [Gearset launches Cam](https://www.prweb.com/releases/gearset-launches-cam-the-ai-agent-that-helps-salesforce-teams-accelerate-development-without-sacrificing-control-302868670.html)
 - [Copado releases Agentia](https://siliconangle.com/2026/04/14/copado-releases-agentia-context-aware-ai-agent-devops-solution-salesforce/)

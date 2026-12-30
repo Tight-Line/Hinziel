@@ -34,6 +34,9 @@ var baseDockerfile string
 //go:embed docker.Dockerfile
 var dockerDockerfile string
 
+//go:embed browser.Dockerfile
+var browserDockerfile string
+
 //go:embed entrypoint.sh
 var entrypoint string
 
@@ -98,6 +101,9 @@ func Dockerfile(c Contents) string {
 	parts := []string{baseDockerfile}
 	if c.Docker {
 		parts = append(parts, dockerDockerfile)
+	}
+	if c.Browser {
+		parts = append(parts, browserDockerfile)
 	}
 	if s := strings.TrimSpace(c.Dockerfile); s != "" {
 		parts = append(parts, "# From the factory\nUSER root\n"+s+"\n")

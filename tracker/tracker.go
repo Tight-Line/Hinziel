@@ -30,6 +30,20 @@ type AttachmentFetcher interface {
 	FetchAttachment(ctx context.Context, ticketID string, a Attachment) (io.ReadCloser, error)
 }
 
+// ImagePoster stores pictures where a comment on the ticket can show them,
+// such as the agent's screenshots (agent.Outcome.Screenshots).
+type ImagePoster interface {
+	// PostImages returns a URL for each image, in order, or none if the
+	// tracker isn't set up to hold pictures.
+	PostImages(ctx context.Context, id string, images []Image) ([]string, error)
+}
+
+// Image is a picture for ImagePoster.
+type Image struct {
+	Name string // a file name, unique within the ticket
+	Data []byte
+}
+
 // Lister lists the tickets that are still open, for a board of them
 // (trigger/board). The tickets come without comments or attachments.
 type Lister interface {
