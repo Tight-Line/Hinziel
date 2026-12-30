@@ -164,7 +164,7 @@ const (
 	stateBefore      = "scratchorg.before_deploy" // "done" once BeforeDeploy was deployed
 	stateSetup       = "scratchorg.setup"         // "done" once Setup ran
 	stateNew         = "scratchorg.new"           // "yes" until the first deploy
-	stateRevision    = "scratchorg.revision"      // source tracking revision after the last deploy
+	stateRevision    = "scratchorg.revision"      // source tracking revision after the last deploy, or of the new org
 )
 
 // descPrefix marks the Dev Hub records of the orgs this package creates.
@@ -280,6 +280,14 @@ func (o *Org) Ensure(ctx context.Context, spec env.Spec) (*env.Environment, erro
 	}
 	if err := o.installPackages(ctx, info.SignupUsername); err != nil {
 		return nil, err
+	}
+	if state[stateNew] == "yes" {
+		// Where Retrieve starts until a deploy succeeds. Without it, a refused
+		// first deploy would make it bring back all that the org came with,
+		// which takes many minutes. If this fails, Retrieve does nothing.
+		if rev, err := o.revision(ctx, info.SignupUsername); err == nil {
+			state[stateRevision] = rev
+		}
 	}
 	state[StateUsername], state[StateInstanceURL] = info.SignupUsername, org.InstanceURL
 	return &env.Environment{
@@ -626,7 +634,7 @@ func (o *Org) revision(ctx context.Context, user string, types ...string) (strin
 
 // Retrieve brings the changes made in the org since the last deploy into
 // workdir: sf's source tracking there is reset to the revision Deploy
-// remembered, then a tracked retrieve fetches what changed after it. With
+// remembered (before the first one, the new org's), then a tracked retrieve fetches what changed after it. With
 // Options.Prepare, what the deploy had left out is then put back.
 func (o *Org) Retrieve(ctx context.Context, e *env.Environment, workdir string) error {
 	user := e.State[StateUsername]
@@ -635,7 +643,10 @@ func (o *Org) Retrieve(ctx context.Context, e *env.Environment, workdir string) 
 	}
 	rev := e.State[stateRevision]
 	if rev == "" {
-		rev = "0" // never deployed: everything is a change
+		if e.State[stateNew] == "yes" {
+			return nil // nothing was deployed, and there's no telling what changed since
+		}
+		rev = "0"
 	}
 	dir := filepath.Join(workdir, o.opts.Dir)
 	var p *plan
@@ -722,7 +733,7 @@ func (o *Org) sf(ctx context.Context, dir string, out any, args ...string) error
 	cmd := o.sfCommand()
 	c := exec.CommandContext(ctx, cmd[0], append(append(slices.Clone(cmd[1:]), args...), "--json")...)
 	c.Dir = dir
-	c.Env = append(os.Environ(), "SF_DISABLE_TELEMETRY=true", "SF_AUTOUPDATE_DISABLE=true")
+	c.Env = append(os.Environ(), "SF_DISABLE_TELEMETRY=true", "SF_AUTOUPDATE_DISABLE=true", "SF_SKIP_NEW_VERSION_CHECK=true")
 	var stdout, stderr bytes.Buffer
 	c.Stdout, c.Stderr = &stdout, &stderr
 	runErr := c.Run()
@@ -746,6 +757,9 @@ func (o *Org) sf(ctx context.Context, dir string, out any, args ...string) error
 	}
 	if runErr != nil || resp.Status != 0 {
 		msg := resp.Message
+		if why := deployFailure(resp.Result); why != "" {
+			msg = strings.TrimSpace(msg + "\n" + why)
+		}
 		if msg == "" {
 			msg = tail(stderr.String())
 		}
@@ -773,7 +787,7 @@ func (o *Org) shell(ctx context.Context, dir, user string, commands []string) er
 	for _, command := range commands {
 		c := exec.CommandContext(ctx, "sh", "-c", command)
 		c.Dir = dir
-		vars := map[string]string{"SF_TARGET_ORG": user, "SF_DISABLE_TELEMETRY": "true", "SF_AUTOUPDATE_DISABLE": "true"}
+		vars := map[string]string{"SF_TARGET_ORG": user, "SF_DISABLE_TELEMETRY": "true", "SF_AUTOUPDATE_DISABLE": "true", "SF_SKIP_NEW_VERSION_CHECK": "true"}
 		c.Env = os.Environ()
 		for _, k := range slices.Sorted(maps.Keys(vars)) {
 			c.Env = append(c.Env, k+"="+vars[k])

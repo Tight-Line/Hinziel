@@ -267,6 +267,12 @@ func fakeCommand(st *fakeState, cwd string, args []string) (any, error) {
 			o.Revision++
 			return nil, nil
 		}
+		if st.Fail == "refused" {
+			// As sf does: the reasons are in the result, there's no message,
+			// and stderr has something else.
+			fmt.Fprintln(os.Stderr, "Warning: update available")
+			return json.RawMessage(refusedDeploy), errors.New("")
+		}
 		if st.Fail == "project" {
 			return nil, fmt.Errorf("the project was refused")
 		}
@@ -650,6 +656,49 @@ func TestDeployRunsSetupOnceAndTheRestEveryTime(t *testing.T) {
 	}
 }
 
+const refusedDeploy = `{"id":"0Af000000000001","status":"Failed","success":false,"details":{
+	"componentFailures":{"componentType":"FlexiPage","fullName":"Contact_Page","problem":"Invalid column","problemType":"Error","lineNumber":"12"},
+	"runTestResult":{"failures":[{"name":"VisitTest","methodName":"saves","message":"Assertion Failed"}]}}}`
+
+func TestDeployFailure(t *testing.T) {
+	want := "the deploy's status is Failed (0Af000000000001)\n- FlexiPage Contact_Page (line 12): Invalid column\n- test VisitTest.saves: Assertion Failed"
+	if got := deployFailure(json.RawMessage(refusedDeploy)); got != want {
+		t.Errorf("one failure, as an object:\n%s\nwant:\n%s", got, want)
+	}
+
+	// Errors come before warnings, and a long list is cut.
+	fails := []map[string]any{{"componentType": "Layout", "fullName": "L", "problem": "gone", "problemType": "Warning"}}
+	for i := range maxFailures + 4 {
+		fails = append(fails, map[string]any{"componentType": "CustomField", "fullName": fmt.Sprint("F", i), "problem": "bad", "problemType": "Error", "lineNumber": 3})
+	}
+	data, _ := json.Marshal(map[string]any{"status": "Failed", "details": map[string]any{"componentFailures": fails}})
+	lines := strings.Split(deployFailure(data), "\n")
+	if len(lines) != maxFailures+2 || lines[1] != "- CustomField F0 (line 3): bad" || lines[len(lines)-1] != "- and 5 more" {
+		t.Errorf("a long list: %d lines: %q", len(lines), lines)
+	}
+
+	for _, other := range []string{``, `null`, `[]`, `{"records":[]}`} {
+		if got := deployFailure(json.RawMessage(other)); got != "" {
+			t.Errorf("%q isn't a deploy's result, got %q", other, got)
+		}
+	}
+}
+
+func TestARefusedDeploySaysWhy(t *testing.T) {
+	f := newFixture(t)
+	e, _ := f.org.Ensure(f.ctx, env.Spec{Name: "hz-sf-t-1"})
+	st := f.fake()
+	st.Fail = "refused"
+	f.save(st)
+	_, err := f.org.Deploy(f.ctx, e, f.checkout())
+	if err == nil || !strings.Contains(err.Error(), "FlexiPage Contact_Page (line 12): Invalid column") || !strings.Contains(err.Error(), "Assertion Failed") {
+		t.Errorf("got %v", err)
+	}
+	if err != nil && strings.Contains(err.Error(), "update available") {
+		t.Errorf("sf's own warning is in the way: %v", err)
+	}
+}
+
 func TestDeployFailsOnAPermissionSetThatIsntThere(t *testing.T) {
 	f := newFixture(t)
 	f.org.opts.PermissionSets = []string{"Subscription_Admin", "Missing"}
@@ -681,6 +730,44 @@ func TestRetrieveBringsBackOnlyWhatChangedAfterTheLastDeploy(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(dir, "Old.flow-meta.xml")); err == nil {
 		t.Error("a change the deploy overwrote came back")
+	}
+}
+
+// After a refused first deploy, only what changed since the org was made
+// comes back, not all that it came with.
+func TestRetrieveBeforeADeploySucceeded(t *testing.T) {
+	f := newFixture(t)
+	e, _ := f.org.Ensure(f.ctx, env.Spec{Name: "hz-sf-t-1"})
+	user := e.State[StateUsername]
+	if e.State[stateRevision] == "" {
+		t.Fatalf("a new org's revision isn't recorded: %v", e.State)
+	}
+	st := f.fake()
+	st.Fail = "refused"
+	f.save(st)
+	if _, err := f.org.Deploy(f.ctx, e, f.checkout()); err == nil {
+		t.Fatal("the deploy wasn't refused")
+	}
+	f.clickIn(user, "force-app/main/default/flows/Kickoff.flow-meta.xml", "clicked")
+	checkout := f.checkout().Workdir
+	if err := f.org.Retrieve(f.ctx, e, checkout); err != nil {
+		t.Fatal(err)
+	}
+	if data, _ := os.ReadFile(filepath.Join(checkout, "sf", "force-app", "main", "default", "flows", "Kickoff.flow-meta.xml")); string(data) != "clicked" {
+		t.Errorf("the click must come back: %q", data)
+	}
+	resets := f.calls("project reset tracking")
+	if len(resets) != 1 || !strings.Contains(resets[0], "--revision "+e.State[stateRevision]+" ") {
+		t.Errorf("tracking must start at the new org's revision %s: %v", e.State[stateRevision], resets)
+	}
+
+	// An org from before this was recorded: nothing to compare with.
+	delete(e.State, stateRevision)
+	if err := f.org.Retrieve(f.ctx, e, checkout); err != nil {
+		t.Fatal(err)
+	}
+	if got := f.calls("project reset tracking"); len(got) != 1 {
+		t.Errorf("retrieved the org's whole history: %v", got)
 	}
 }
 
