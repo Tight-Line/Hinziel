@@ -68,9 +68,14 @@ type Line struct {
 // Options configure the notifier.
 type Options struct {
 	Lines []Line
-	// The comment's first line, by what the run is doing. "" = a default.
+	// The comment's first line, by what the run is doing. "" = a default. In
+	// Asked and Done, Where stands for where the question or the result is.
 	Working, Asked, Done, Failed string
 }
+
+// Where, in Options.Asked and Options.Done, becomes "in a new comment below",
+// or "on <URL>" if people wrote on a change request, or both.
+const Where = "{where}"
 
 // Notifier keeps the comment.
 type Notifier struct {
@@ -99,8 +104,8 @@ func New(tr tracker.CommentSetter, opts Options) *Notifier {
 		text  string
 	}{
 		{&opts.Working, "**I'm on it.** I'll keep this comment up to date."},
-		{&opts.Asked, "**I have a question,** in a separate comment."},
-		{&opts.Done, "**Done.** My answer is in a separate comment."},
+		{&opts.Asked, "**I have a question** " + Where + "."},
+		{&opts.Done, "**Done.** My answer is " + Where + "."},
 		{&opts.Failed, "**I had to stop.**"},
 	} {
 		if *d.field == "" {
@@ -174,9 +179,9 @@ func (n *Notifier) update(ctx context.Context, ev *notify.Event) error {
 	switch ev.Type {
 	case notify.EventRunStepStarted, notify.EventRunActivity:
 	case notify.EventRunNeedsInput:
-		head, current = n.opts.Asked, "⏸️"
+		head, current = where(n.opts.Asked, r.Told), "⏸️"
 	case notify.EventRunSucceeded:
-		head = n.opts.Done
+		head = where(n.opts.Done, r.Told)
 	case notify.EventRunFailed:
 		head, current = n.opts.Failed, "❌"
 	default: // parked: the comment stays as it is
@@ -220,6 +225,22 @@ func (n *Notifier) update(ctx context.Context, ev *notify.Event) error {
 		key += "-" + strconv.FormatInt(r.AnsweredAt.UnixMilli(), 10)
 	}
 	return n.tracker.SetComment(ctx, r.Ticket.Ref.ID, key, core.Message{Body: b.String()})
+}
+
+// where puts the places in told into text.
+func where(text string, told []string) string {
+	var places []string
+	for _, url := range told {
+		if url == "" {
+			places = append(places, "in a new comment below")
+		} else {
+			places = append(places, "on "+url)
+		}
+	}
+	if len(places) == 0 { // it couldn't be posted
+		places = []string{"in a separate comment"}
+	}
+	return strings.ReplaceAll(text, Where, strings.Join(places, " and "))
 }
 
 // entries are the comment's lines, in the order the run got to them.
@@ -277,6 +298,7 @@ func (n *Notifier) entries(ev *notify.Event) []entry {
 		// What the agent did says more than the step's own line, which is
 		// left for when it isn't doing anything in particular.
 		var last *run.Activity
+		at := 0 // last's line in out
 		for i := range ev.Activities {
 			a := &ev.Activities[i]
 			if a.Started.Before(ev.Run.AnsweredAt) {
@@ -285,7 +307,7 @@ func (n *Notifier) entries(ev *notify.Event) []entry {
 			if line, ok := n.activity(l, a); ok {
 				out = append(out, line)
 				if !a.Started.Before(e.at) {
-					last = a
+					last, at = a, len(out)-1
 				}
 			}
 		}
@@ -296,6 +318,12 @@ func (n *Notifier) entries(ev *notify.Event) []entry {
 				out = append(out, first)
 			}
 			if s.Status == statusDone || last.Finished.IsZero() {
+				continue
+			}
+			if s.Status == statusFailed && !general {
+				// It stopped, or asked, at what it was doing last. The
+				// step's own line has been and gone.
+				out[at].status = statusFailed
 				continue
 			}
 			e.at = last.Finished

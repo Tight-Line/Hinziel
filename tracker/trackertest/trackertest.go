@@ -39,6 +39,7 @@ var (
 	_ tracker.AttachmentFetcher = (*Fake)(nil)
 	_ tracker.DoneChecker       = (*Fake)(nil)
 	_ tracker.CommentSetter     = (*Fake)(nil)
+	_ tracker.Lister            = (*Fake)(nil)
 )
 
 // NewFake returns a tracker holding tickets, keyed by Ref.ID (set from Key if empty).
@@ -102,6 +103,22 @@ func (f *Fake) SetComment(ctx context.Context, id, key string, msg core.Message)
 		return nil
 	}
 	return f.Comment(ctx, id, msg)
+}
+
+// List returns the tickets that aren't done, by ID and without comments.
+func (f *Fake) List(context.Context) ([]tracker.Ticket, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	var out []tracker.Ticket
+	for id, t := range f.tickets {
+		if f.stages[id] != tracker.StageDone {
+			c := *t
+			c.Comments, c.Attachments = nil, nil
+			out = append(out, c)
+		}
+	}
+	slices.SortFunc(out, func(a, b tracker.Ticket) int { return strings.Compare(a.Ref.ID, b.Ref.ID) })
+	return out, nil
 }
 
 func (f *Fake) MoveTo(_ context.Context, id string, stage tracker.Stage) error {

@@ -453,6 +453,15 @@ comment per step. `notify/progress` does it in a single comment instead, which
 it edits as the run goes on, every minute while a stage lasts, with what the
 agent says it's doing.
 
+### Other open tickets
+
+A ticket can depend on another that nobody has built yet, and its author may
+not know. If the tracker can list its open tickets (`tracker.Lister`), the
+prompt has their titles and the start of their descriptions, without comments,
+to tell the agent what else is planned, never as work to do. When one overlaps
+or has to come first, the agent says so, and asks before building if that
+changes what to build.
+
 ### Documentation every run leaves behind
 
 A factory's agent starts every ticket knowing only what's written down. The
@@ -872,7 +881,8 @@ These rules keep the interfaces from fighting each other:
   keeps one comment there up to date with the stages the run has reached, in the
   factory's words, on trackers that can edit a comment
   (`tracker.CommentSetter`; `tracker/github` so far). Nobody is notified of an
-  edit, so questions, results and failures stay comments of their own.
+  edit, so questions, results and failures stay comments of their own, and the
+  kept one says where they are (`run.Snapshot.Told`): below it, or on an MR.
 - **Triggers belong to a factory.** Each trigger gets a `Dispatcher` scoped to
   its factory, and `daemon` mounts its HTTP handlers under
   `/triggers/<factory>/<trigger>/`. Besides starting runs, a trigger can ask

@@ -9,8 +9,10 @@ import (
 	"github.com/Tight-Line/hinziel/agent"
 	"github.com/Tight-Line/hinziel/core"
 	"github.com/Tight-Line/hinziel/internal/gittest"
+	"github.com/Tight-Line/hinziel/notify"
 	"github.com/Tight-Line/hinziel/run"
 	"github.com/Tight-Line/hinziel/tracker"
+	"github.com/Tight-Line/hinziel/tracker/trackertest"
 )
 
 // firstRun runs T-1 once, with an agent that adds export.go.
@@ -314,6 +316,9 @@ func TestIterationOnMergeRequestComments(t *testing.T) {
 	if r.Status != run.StatusNeedsInput {
 		t.Fatalf("%s %s", r.Status, r.Error)
 	}
+	if evs := eventsOf(f, notify.EventRunNeedsInput); len(evs) != 1 || !slices.Equal(evs[0].Run.Told, []string{cr.URL}) {
+		t.Errorf("the notifiers aren't told where the question is: %+v", evs)
+	}
 	if got := f.api.Comments(cr.ID)[onCR:]; len(got) != 1 || !strings.Contains(got[0].Body, "The font?") || len(f.tracker.Comments("T-1")) != onTicket {
 		t.Errorf("the question: %+v", got)
 	}
@@ -342,8 +347,25 @@ func TestIterationOnMergeRequestComments(t *testing.T) {
 	f.agent.Func = func(context.Context, *agent.Task) (*agent.Outcome, error) {
 		return &agent.Outcome{Reply: "14 points."}, nil
 	}
-	f.iterate()
+	if r := f.iterate(); !slices.Equal(r.Told, []string{"", cr.URL}) {
+		t.Errorf("told %q", r.Told)
+	}
 	if a, b := len(f.tracker.Comments("T-1"))-onTicket, len(f.api.Comments(cr.ID))-onCR; a != 1 || b != 1 {
 		t.Errorf("%d answers on the ticket and %d on the merge request, want one each", a, b)
+	}
+}
+
+func TestTheAgentKnowsTheOtherOpenTickets(t *testing.T) {
+	f := newFixture(t)
+	f.project.Tracker = trackertest.NewFake(
+		tracker.Ticket{Key: "T-1", Title: "Add CSV export"},
+		tracker.Ticket{Key: "T-2", Title: "Reports", Description: strings.Repeat("ž", maxExcerpt) + "THE END"},
+		tracker.Ticket{Key: "T-3", Title: "No text"},
+	)
+	firstRun(t, f)
+	task := f.agent.Tasks()[0]
+	if len(task.OpenTickets) != 2 || !strings.Contains(task.Prompt, "**T-2: Reports**\n> ž") || !strings.Contains(task.Prompt, "**T-3: No text**") ||
+		strings.Contains(task.Prompt, "THE END") || strings.Contains(task.Prompt, "**T-1: ") {
+		t.Errorf("%d other tickets, prompt:\n%s", len(task.OpenTickets), task.Prompt)
 	}
 }

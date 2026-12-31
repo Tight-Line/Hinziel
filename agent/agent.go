@@ -55,6 +55,10 @@ type Task struct {
 	// they are now, by repo, in an iteration and where the forge can tell.
 	// People may have edited them since Previous.Summary was written.
 	Descriptions map[string]string
+	// OpenTickets are the tracker's other open tickets, without comments,
+	// if it can list them (tracker.Lister): the agent isn't to work on them,
+	// but one may overlap with this ticket or have to come first.
+	OpenTickets []tracker.Ticket
 }
 
 // Sandbox runs the agent's processes in the run's container.

@@ -134,10 +134,26 @@ func (x *execution) descriptions(ctx context.Context) (map[string]string, error)
 	return out, nil
 }
 
+// openTickets are the tracker's other open tickets, if it can list them. The
+// agent can do without, so a failure is only logged.
+func (x *execution) openTickets(ctx context.Context) []tracker.Ticket {
+	l, ok := x.p.Tracker.(tracker.Lister)
+	if !ok {
+		return nil
+	}
+	ts, err := l.List(ctx)
+	if err != nil {
+		x.logf(StepImplement, "listing the other open tickets failed: %v", err)
+		return nil
+	}
+	return slices.DeleteFunc(ts, func(t tracker.Ticket) bool { return t.Ref.ID == x.ticketID() || t.Key == x.r.Ticket.Key })
+}
+
 // say posts where the people are who this run works for: on the ticket, or
 // in an iteration on what they commented on, change requests included. msg
 // gets the URL of the change request it's for, "" for the ticket.
 func (x *execution) say(ctx context.Context, msg func(on string) core.Message) error {
+	x.r.Told = nil
 	on := map[string]bool{}
 	for _, c := range x.r.Feedback {
 		on[c.On] = true
@@ -146,6 +162,7 @@ func (x *execution) say(ctx context.Context, msg func(on string) core.Message) e
 		if err := x.p.Tracker.Comment(ctx, x.ticketID(), msg("")); err != nil {
 			return err
 		}
+		x.r.Told = append(x.r.Told, "")
 	}
 	crs, err := x.earlierChangeRequests(ctx)
 	if err != nil {
@@ -156,6 +173,7 @@ func (x *execution) say(ctx context.Context, msg func(on string) core.Message) e
 			if err := cfg.Forge.CommentChangeRequest(ctx, cr, msg(cr.URL)); err != nil {
 				return fmt.Errorf("repo %s: %w", cfg.Name, err)
 			}
+			x.r.Told = append(x.r.Told, cr.URL)
 		}
 	}
 	return nil
@@ -166,7 +184,7 @@ func (x *execution) say(ctx context.Context, msg func(on string) core.Message) e
 // ticket: those comments, without Hinziel's own, are the feedback. Comments
 // that came in while that run worked count, as it never saw them.
 func (x *execution) findFeedback(ctx context.Context) error {
-	x.r.Previous, x.r.Feedback = "", nil
+	x.r.Previous, x.r.Feedback, x.r.Told = "", nil, nil
 	runs, err := x.e.store.List(ctx, run.Filter{Factory: x.p.Name, Ticket: &x.r.Request.Ticket, Status: []run.Status{run.StatusSucceeded}})
 	if err != nil {
 		return err
@@ -589,6 +607,7 @@ func (x *execution) implement(ctx context.Context) error {
 		sb = sandbox.NewLazy(x.p.Sandbox, x.sandboxSpec(srv.path))
 		task.Sandbox = sb
 	}
+	task.OpenTickets = x.openTickets(ctx)
 	if x.r.Previous != "" {
 		p, err := x.previousWork(ctx)
 		if err != nil {

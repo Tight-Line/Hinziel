@@ -56,7 +56,10 @@ type Snapshot struct {
 	// AnsweredAt is when the run last continued after waiting for an answer
 	// (needs_input); zero if it never asked.
 	AnsweredAt time.Time `json:"answered_at,omitzero"`
-	Branch     string    `json:"branch,omitempty"` // same name in every repo
+	// Told is where the run's last question or result was posted: the URLs
+	// of change requests, and "" for the ticket.
+	Told   []string `json:"told,omitempty"`
+	Branch string   `json:"branch,omitempty"` // same name in every repo
 	// ChangeRequests has one entry per repo the run changed, keyed by repo name.
 	// Repos without changes get no change request.
 	ChangeRequests map[string]*forge.ChangeRequest `json:"change_requests,omitempty"`

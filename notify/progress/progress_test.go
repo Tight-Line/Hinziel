@@ -119,7 +119,11 @@ func TestComment(t *testing.T) {
 		{name: "a question after activities", typ: notify.EventRunNeedsInput, current: engine.StepImplement,
 			steps: []run.StepRecord{prepared, rec(engine.StepImplement, statusFailed, 2, 5)},
 			acts:  []run.Activity{act("", "comparing reports", 4, 5)},
-			want:  "asked\n\n- ✅ get code · 1 min\n- ✅ read\n- ✅ comparing reports · 1 min\n- ⏸️ read"},
+			want:  "asked\n\n- ✅ get code · 1 min\n- ✅ read\n- ⏸️ comparing reports · 1 min"},
+		{name: "a question after a deploy", typ: notify.EventRunNeedsInput, current: engine.StepImplement,
+			steps: []run.StepRecord{prepared, rec(engine.StepProvisionEnvironment, statusDone, 3, 4), rec(engine.StepImplement, statusFailed, 2, 10)},
+			acts:  []run.Activity{act(run.ActivityDeploy, "", 4, 9)},
+			want:  "asked\n\n- ✅ get code · 1 min\n- ✅ read · 1 min\n- ✅ make env · 1 min\n- ✅ try deploy · 5 min\n- ⏸️ change · 1 min"},
 		{name: "done with activities", typ: notify.EventRunSucceeded,
 			steps: []run.StepRecord{prepared, rec(engine.StepProvisionEnvironment, statusDone, 3, 4), rec(engine.StepImplement, statusDone, 2, 12), rec(engine.StepDeploy, statusDone, 12, 12)},
 			acts:  []run.Activity{act(run.ActivityDeploy, "", 4, 9), act("", "trying the form", 9, 12)},
@@ -224,4 +228,28 @@ func TestTimeIsKeptUpToDate(t *testing.T) {
 		synctest.Wait()
 		expect("done\n\n- ✅ final deploy · 3 min")
 	})
+}
+
+func TestSaysWhereTheReplyIs(t *testing.T) {
+	const pr = "https://forge.test/pull/2"
+	for want, told := range map[string][]string{
+		"see it in a new comment below":              {""},
+		"see it on " + pr:                            {pr},
+		"see it in a new comment below and on " + pr: {"", pr},
+		"see it in a separate comment":               nil,
+	} {
+		for _, typ := range []notify.EventType{notify.EventRunNeedsInput, notify.EventRunSucceeded} {
+			tr := trackertest.NewFake(tracker.Ticket{Key: "T-1", Title: "Export"})
+			o := options
+			o.Asked, o.Done = "see it "+Where, "see it "+Where
+			ev := &notify.Event{Type: typ, Steps: []run.StepRecord{rec(engine.StepImplement, statusDone, 0, 1)},
+				Run: run.Snapshot{ID: "r1", Told: told, Ticket: &tracker.Ticket{Ref: tracker.TicketRef{ID: "T-1"}}}}
+			if err := New(tr, o).Notify(t.Context(), ev); err != nil {
+				t.Fatal(err)
+			}
+			if got, _, _ := strings.Cut(tr.Comments("T-1")[0].Body, "\n"); got != want {
+				t.Errorf("%s, told %q: %q, want %q", typ, told, got, want)
+			}
+		}
+	}
 }
