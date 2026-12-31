@@ -91,6 +91,8 @@ func (f *fakeGitHub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		pr := f.prs[n-1]
 		switch {
+		case len(rest) == 1 && r.Method == "GET":
+			send(pr)
 		case len(rest) == 2 && r.Method == "GET":
 			list := f.written[strings.TrimPrefix(path, repo+"/")]
 			page, _ := strconv.Atoi(r.URL.Query().Get("page"))
@@ -243,7 +245,10 @@ func TestIntegration(t *testing.T) {
 
 func TestChangeRequestComments(t *testing.T) {
 	f, fake := newTestForge(t, Options{})
-	fake.prs = []map[string]any{{"number": 1}}
+	fake.prs = []map[string]any{{"number": 1, "body": "As ana corrected it."}}
+	if d, err := f.ChangeRequestDescription(t.Context(), &forge.ChangeRequest{ID: "1"}); err != nil || d != "As ana corrected it." {
+		t.Errorf("description %q, %v", d, err)
+	}
 	at := func(m int) string { return time.Date(2026, 12, 31, 9, m, 0, 0, time.UTC).Format(time.RFC3339) }
 	who := func(l string) map[string]any { return map[string]any{"login": l} }
 	fake.written = map[string][]map[string]any{

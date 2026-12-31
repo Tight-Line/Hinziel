@@ -51,6 +51,10 @@ type Task struct {
 	// it, without Hinziel's own: what this iteration is about. They are
 	// in Ticket.Comments too, with the earlier ones.
 	Feedback []tracker.Comment
+	// Descriptions are the descriptions of the ticket's change requests as
+	// they are now, by repo, in an iteration and where the forge can tell.
+	// People may have edited them since Previous.Summary was written.
+	Descriptions map[string]string
 }
 
 // Sandbox runs the agent's processes in the run's container.
@@ -104,9 +108,10 @@ type Outcome struct {
 	// (e.g. org settings the Salesforce Metadata API can't deploy, a production
 	// secret to set). Listed in the change request and notifications.
 	ManualSteps []string `json:"manual_steps,omitempty"`
-	// Reply is for the ticket, in an iteration: what this iteration changed,
-	// or the answer to a question, while Summary describes the whole change
-	// for the change request. "" = the ticket gets Summary.
+	// Reply is for the people who asked, on the ticket or where they
+	// commented: in short, what changed (in an iteration: this time) and how
+	// to try it, or the answer to a question. Summary explains the whole
+	// change, for the change request. "" = they get Summary.
 	Reply string `json:"reply,omitempty"`
 	// Ignored means the feedback asked nothing of the agent (people talking
 	// among themselves, a thanks): it changed nothing, and the run ends

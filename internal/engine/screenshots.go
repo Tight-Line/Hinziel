@@ -110,6 +110,9 @@ var captionText = strings.NewReplacer("[", "(", "]", ")", "\n", " ", "\r", " ", 
 
 // screenshots is the part of the result that shows the posted ones.
 func screenshots(r *run.Run) string {
+	if r.Outcome == nil {
+		return ""
+	}
 	var b strings.Builder
 	for _, s := range r.Outcome.Screenshots {
 		if s.URL == "" {

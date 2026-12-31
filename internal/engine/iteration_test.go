@@ -46,6 +46,13 @@ func TestIterationContinuesTheWorkWithTheNewComments(t *testing.T) {
 	deploys := len(f.apiDep.Deployed())
 	posted := len(f.tracker.Comments("T-1"))
 
+	// Someone corrects the description, and the next round starts from that.
+	in := f.api.Input(first.ChangeRequests["api"].ID)
+	in.Description.Body = strings.Replace(in.Description.Body, "Added CSV export.", "Added CSV export, for admins only.", 1)
+	if err := f.api.UpdateChangeRequest(f.ctx, first.ChangeRequests["api"], in); err != nil {
+		t.Fatal(err)
+	}
+
 	f.tracker.AddComment("T-1", "pm", "Please add a header row.")
 	f.agent.Func = func(ctx context.Context, task *agent.Task) (*agent.Outcome, error) {
 		if task.Previous == nil || task.Previous.Summary != "Added CSV export." {
@@ -54,7 +61,7 @@ func TestIterationContinuesTheWorkWithTheNewComments(t *testing.T) {
 		if len(task.Feedback) != 1 || task.Feedback[0].Body != "Please add a header row." {
 			t.Errorf("Feedback: %+v", task.Feedback)
 		}
-		for _, want := range []string{"Continue ticket T-1", "## New comments", "Please add a header row.", "> Added CSV export."} {
+		for _, want := range []string{"Continue ticket T-1", "## New comments", "Please add a header row.", "The merge request of api has this description now", "> Added CSV export, for admins only."} {
 			if !strings.Contains(task.Prompt, want) {
 				t.Errorf("prompt lacks %q:\n%s", want, task.Prompt)
 			}
@@ -87,6 +94,9 @@ func TestIterationContinuesTheWorkWithTheNewComments(t *testing.T) {
 		t.Errorf("the ticket should get the reply, not the summary: %+v", comments)
 	}
 	cr := r.ChangeRequests["api"]
+	if cs := f.api.Comments(cr.ID); len(cs) != 0 {
+		t.Errorf("nobody commented on the change request, but it got %+v", cs)
+	}
 	if desc := f.api.Input(cr.ID).Description.Body; !strings.Contains(desc, "Added CSV export, with a header row.") {
 		t.Errorf("the change request should describe the whole change: %q", desc)
 	}
@@ -314,8 +324,15 @@ func TestIterationOnMergeRequestComments(t *testing.T) {
 	if r = f.load(r.ID); r.Status != run.StatusSucceeded || r.ChangeRequests["api"].URL != cr.URL {
 		t.Errorf("after the answer: %s %s %+v", r.Status, r.Error, r.ChangeRequests)
 	}
-	if got := f.api.Comments(cr.ID)[onCR:]; len(got) != 2 || !strings.HasPrefix(got[1].Body, "It's bigger now.") {
+	if got := f.api.Comments(cr.ID)[onCR:]; len(got) != 2 || !strings.HasPrefix(got[1].Body, "It's bigger now.") || strings.Contains(got[1].Body, "CSV export, bigger.") ||
+		!strings.Contains(got[1].Body, "- api: in the description above") || strings.Contains(got[1].Body, cr.URL) {
 		t.Errorf("the change: %+v", got)
+	}
+	if len(f.tracker.Comments("T-1")) != onTicket {
+		t.Errorf("the ticket got it too: %+v", f.tracker.Comments("T-1")[onTicket:])
+	}
+	if desc := f.api.Input(cr.ID).Description.Body; !strings.Contains(desc, "CSV export, bigger.") {
+		t.Errorf("description: %q", desc)
 	}
 
 	// Asked in both places, answered in both.

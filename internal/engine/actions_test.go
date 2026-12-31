@@ -86,10 +86,6 @@ func TestActionIsAnnouncedEarlyAndHoldsBackItsStep(t *testing.T) {
 	if r.Status != run.StatusSucceeded || !r.Actions[0].Done {
 		t.Fatalf("after approve: %s, actions %+v", r.Status, r.Actions)
 	}
-	comments := f.tracker.Comments("T-1")
-	if last := comments[len(comments)-1]; !strings.Contains(last.Body, "- [x] Allow Google login") {
-		t.Errorf("publish must list the confirmed action: %q", last.Body)
-	}
 	if body := f.api.Input(cr.ID).Description.Body; !strings.Contains(body, "- [x] Allow Google login") {
 		t.Errorf("publish must update the MR description with the confirmed action: %q", body)
 	}

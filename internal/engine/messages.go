@@ -1,6 +1,7 @@
 package engine
 
 import (
+	"cmp"
 	"fmt"
 	"slices"
 	"strings"
@@ -128,11 +129,20 @@ func earlierComments(all, feedback []tracker.Comment) []tracker.Comment {
 func writeIteration(b *strings.Builder, task *agent.Task) {
 	b.WriteString("\n## Your earlier work\n\n")
 	b.WriteString("You have worked on this ticket before. Whatever you committed then is on the branch, and the environment has it deployed.\n")
-	if s := strings.TrimSpace(task.Previous.Summary); s != "" {
-		fmt.Fprintf(b, "\nWhat you reported then:\n\n%s\n", quote(s))
+	if len(task.Descriptions) > 0 {
+		for _, repo := range sortedKeys(task.Descriptions) {
+			fmt.Fprintf(b, "\nThe merge request of %s has this description now. It's yours, and people may have corrected it since:\n\n%s\n", repo, quote(strings.TrimSpace(task.Descriptions[repo])))
+		}
+	} else {
+		if s := strings.TrimSpace(task.Previous.Summary); s != "" {
+			fmt.Fprintf(b, "\nWhat you reported then:\n\n%s\n", quote(s))
+		}
+		if len(task.Previous.ManualSteps) > 0 {
+			fmt.Fprintf(b, "\nThe manual steps you left then:\n\n%s\n", quote("- "+strings.Join(task.Previous.ManualSteps, "\n- ")))
+		}
 	}
 	if s := strings.TrimSpace(task.Previous.Reply); s != "" {
-		fmt.Fprintf(b, "\nWhat you told the people on the ticket:\n\n%s\n", quote(s))
+		fmt.Fprintf(b, "\nWhat you told the people who asked:\n\n%s\n", quote(s))
 	}
 	b.WriteString("\n## New comments\n\nPeople commented on the ticket or its merge requests since then:\n")
 	for _, c := range task.Feedback {
@@ -147,23 +157,15 @@ Hinziel follows the conversation on the ticket and its merge requests, so these 
 - Something you'd have to guess at (it can be read more than one way, or leaves out a choice the people on the ticket would want to make): ask your question instead of building, and stop. The next comment there wakes you with the answer.
 - Nothing (people talking among themselves, a thanks, a note for someone else): change nothing, and report that you ignored them.
 
-Your summary describes the whole change as it stands now, since it replaces the merge request's description. Your reply is what the people who commented read, on the ticket or the merge request: what you changed this time and how to try it, or your answer.
+If you change something, your summary replaces the merge request's description, so it must again explain the whole change as it stands now, not only this round. Start from the current text: keep what's still true, what people corrected or added, and the pictures that still show how it looks. Leave out what Hinziel adds around it by itself: the first line that names the ticket, the environment, the manual steps, new screenshots and the line about the run. Put every manual step that's still to be done in manual_steps again.
+
+Your reply is what the people who commented read, on the ticket or the merge request: in short, what you changed this time and how to try it, or your answer.
 `)
 }
 
 // quote makes s a Markdown block quote.
 func quote(s string) string {
 	return "> " + strings.ReplaceAll(s, "\n", "\n> ")
-}
-
-// withReply puts an iteration's reply at the top of msg, for the change
-// requests, whose descriptions have the whole change.
-func withReply(r *run.Run, msg core.Message) core.Message {
-	if r.Previous == "" || r.Outcome == nil || strings.TrimSpace(r.Outcome.Reply) == "" {
-		return msg
-	}
-	msg.Body = strings.TrimSpace(r.Outcome.Reply) + "\n\n" + msg.Body
-	return msg
 }
 
 func isRetriever(d Deployer) bool {
@@ -188,7 +190,6 @@ func noChangesQuestion(r *run.Run) string {
 	return q + "Could you clarify what should change?"
 }
 
-// changeRequestMessage is the description of one repo's change request.
 // writeEnvironment lists the run's environment's endpoints, for trying the
 // change: the reviewer of a merge request is a tester too.
 func writeEnvironment(b *strings.Builder, r *run.Run) {
@@ -201,6 +202,8 @@ func writeEnvironment(b *strings.Builder, r *run.Run) {
 	}
 }
 
+// changeRequestMessage is the description of one repo's change request: the
+// one place with the full explanation.
 func changeRequestMessage(r *run.Run) core.Message {
 	var b strings.Builder
 	if r.Ticket.URL != "" {
@@ -210,6 +213,9 @@ func changeRequestMessage(r *run.Run) core.Message {
 	}
 	if r.Outcome != nil && strings.TrimSpace(r.Outcome.Summary) != "" {
 		fmt.Fprintf(&b, "\n%s\n", strings.TrimSpace(r.Outcome.Summary))
+	}
+	if s := screenshots(r); s != "" {
+		b.WriteString("\n" + strings.TrimSpace(s) + "\n")
 	}
 	writeEnvironment(&b, r)
 	writeManualSteps(&b, r)
@@ -239,7 +245,7 @@ func relatedMessage(r *run.Run, repo string) core.Message {
 	return core.Message{Body: b.String(), Links: links}
 }
 
-// publishMessage announces the result on the change requests.
+// publishMessage announces the result to the notifiers.
 func publishMessage(r *run.Run) core.Message {
 	var b strings.Builder
 	var links []core.Link
@@ -262,12 +268,14 @@ func publishMessage(r *run.Run) core.Message {
 	return core.Message{Title: "Hinziel: " + r.Ticket.Key + " is ready for review", Body: b.String(), Links: links}
 }
 
-// resultMessage is publishMessage for the ticket: it starts with the agent's
-// summary, which the change requests have in their descriptions. Whoever
-// asked for the change may never open those. Of the environment's addresses
+// resultMessage tells the people who asked, on the ticket or where they
+// commented. It's short: the agent's reply, where to try the change, and a
+// link to the change requests, whose descriptions explain it. A run without
+// change requests has its whole answer here. Of the environment's addresses
 // it gives the project's own Endpoints, which are made for people; the
-// provisioner's (an org's bare address, say) only if there are no others.
-func resultMessage(p *Project, r *run.Run) core.Message {
+// provisioner's (an org's bare address, say) only if there are no others. on
+// is the change request it's posted on, "" for the ticket.
+func resultMessage(p *Project, r *run.Run, on string) core.Message {
 	shown := *r
 	if r.Environment != nil && len(p.Endpoints) > 0 {
 		e := *r.Environment
@@ -280,15 +288,41 @@ func resultMessage(p *Project, r *run.Run) core.Message {
 		shown.Environment = &e
 	}
 	msg := publishMessage(&shown)
-	if r.Outcome != nil && strings.TrimSpace(r.Outcome.Reply) != "" {
-		// A reply answers the people on the ticket; the summary is in the
-		// change request's description. It speaks for itself: "ready for
-		// review" would be wrong for an answer.
-		msg.Body = strings.TrimSpace(r.Outcome.Reply) + "\n\n" + screenshots(r) + msg.Body
-		msg.Title = ""
-	} else if r.Outcome != nil && strings.TrimSpace(r.Outcome.Summary) != "" {
-		msg.Body = strings.TrimSpace(r.Outcome.Summary) + "\n\n" + screenshots(r) + msg.Body
+	var reply, summary string
+	if r.Outcome != nil {
+		reply, summary = strings.TrimSpace(r.Outcome.Reply), strings.TrimSpace(r.Outcome.Summary)
 	}
+	if len(r.ChangeRequests) == 0 {
+		// It speaks for itself: "ready for review" would be wrong for an answer.
+		if reply != "" {
+			msg.Title = ""
+		}
+		if text := cmp.Or(reply, summary); text != "" {
+			msg.Body = text + "\n\n" + screenshots(r) + msg.Body
+		}
+		return msg
+	}
+	if r.Previous != "" && reply != "" {
+		msg.Title = "" // it answers a comment
+	}
+	var b strings.Builder
+	if text := cmp.Or(reply, summary); text != "" {
+		b.WriteString(text + "\n")
+	}
+	writeEnvironment(&b, &shown)
+	b.WriteString("\n**Full explanation")
+	if (r.Outcome != nil && len(r.Outcome.ManualSteps) > 0) || slices.ContainsFunc(r.Actions, func(a run.Action) bool { return !a.Done }) {
+		b.WriteString(", and what people still have to do")
+	}
+	b.WriteString("**\n")
+	for _, name := range sortedKeys(r.ChangeRequests) {
+		where := r.ChangeRequests[name].URL
+		if where == on {
+			where = "in the description above"
+		}
+		fmt.Fprintf(&b, "- %s: %s\n", name, where)
+	}
+	msg.Body = b.String()
 	return msg
 }
 

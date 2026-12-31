@@ -594,7 +594,7 @@ func (x *execution) fail(ctx context.Context, rec *run.StepRecord, err error) er
 		x.logf(rec.Name, "needs input: %s", needs.Question)
 		if needs.ID != "" { // a component's, such as a login: nobody's comment led to it
 			x.ticketComment(ctx, questionMessage(needs.Question))
-		} else if err := x.say(ctx, questionMessage(needs.Question)); err != nil {
+		} else if err := x.say(ctx, func(string) core.Message { return questionMessage(needs.Question) }); err != nil {
 			x.logf(rec.Name, "posting the question failed: %v", err)
 		}
 		x.moveTicket(ctx, tracker.StageBlocked)

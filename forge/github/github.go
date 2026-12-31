@@ -264,6 +264,15 @@ func (f *Forge) ChangeRequestComments(ctx context.Context, cr *forge.ChangeReque
 	return out, nil
 }
 
+// ChangeRequestDescription returns the pull request's body.
+func (f *Forge) ChangeRequestDescription(ctx context.Context, cr *forge.ChangeRequest) (string, error) {
+	var pr struct {
+		Body string `json:"body"`
+	}
+	err := f.api.Do(ctx, http.MethodGet, f.repoPath()+"/pulls/"+url.PathEscape(cr.ID), nil, nil, &pr)
+	return pr.Body, err
+}
+
 // UpdateChangeRequest rewrites the description. The title stays as it was
 // opened, "Draft: " included.
 func (f *Forge) UpdateChangeRequest(ctx context.Context, cr *forge.ChangeRequest, in forge.ChangeRequestInput) error {

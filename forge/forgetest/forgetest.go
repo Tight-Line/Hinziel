@@ -107,6 +107,10 @@ func (f *Fake) ChangeRequestComments(_ context.Context, cr *forge.ChangeRequest)
 	return slices.Clone(f.written[cr.ID]), nil
 }
 
+func (f *Fake) ChangeRequestDescription(_ context.Context, cr *forge.ChangeRequest) (string, error) {
+	return f.Input(cr.ID).Description.Markdown(), nil
+}
+
 func (f *Fake) UpdateChangeRequest(_ context.Context, cr *forge.ChangeRequest, in forge.ChangeRequestInput) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()

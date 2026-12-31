@@ -33,6 +33,9 @@ type ChangeRequestReader interface {
 	// cr, oldest first, with On set to its URL and Mine on Hinziel's own. A
 	// comment on a line says in its body which one.
 	ChangeRequestComments(ctx context.Context, cr *ChangeRequest) ([]tracker.Comment, error)
+	// ChangeRequestDescription returns cr's description as it is now, with
+	// what people changed in it.
+	ChangeRequestDescription(ctx context.Context, cr *ChangeRequest) (string, error)
 }
 
 // GitRemote is everything the engine needs to clone and push.

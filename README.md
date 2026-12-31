@@ -361,7 +361,7 @@ when no deployer implements `Retriever`).
 | `finalize_branch` | per repo, a safety net: commit anything `retrieve` pulled in or the agent left uncommitted, and push. Repos without changes are dropped and their run branch deleted. No changes in any repo means `needs_input` | `Commits` |
 | `open_change_request` | `Forge.OpenChangeRequest` for every changed repo (idempotent per branch). With several, each MR links to the others | `ChangeRequests` |
 | `deploy` | every deployer deploys its repo's final commit, so what testers see is exactly what's in the MRs. A deployer is skipped if the agent already deployed that commit | `Deployments` |
-| `publish` | add the endpoint URLs to every MR and the ticket, and the agent's summary to the ticket, move the ticket to "in review" | — |
+| `publish` | update every MR's description, which explains the whole change (the agent's summary, screenshots, endpoint URLs, manual steps), give the ticket the agent's short reply with the endpoint URLs and links to the MRs, move the ticket to "in review" | — |
 
 The environment comes first because the agent works in it. A consequence: if
 provisioning fails, the run fails before any code is written and no MR is
@@ -613,8 +613,9 @@ state, so `deploy_base` doesn't deploy the same commit again.
    the ticket's MRs counts too, where the forge can read it
    (`forge.ChangeRequestReader`; GitHub: the conversation, comments on lines
    and the texts of reviews).
-2. **The prompt** says the agent is continuing its own work, quotes its
-   previous summary, and lists the feedback apart from the earlier
+2. **The prompt** says the agent is continuing its own work, quotes the MRs'
+   descriptions as they are now, so what people corrected there isn't lost
+   (its previous summary, where the forge can't tell), and lists the feedback apart from the earlier
    comments. `agent.Task` has `Previous *Outcome` and `Feedback`. The
    agent's earlier session isn't resumed: each run is a fresh checkout, and
    the summary, the branch and the ticket carry the context.
@@ -629,11 +630,11 @@ state, so `deploy_base` doesn't deploy the same commit again.
    agent replies and changes nothing, and the run succeeds with no branch
    or MR instead of asking what should change. Its ticket is then followed
    like any other.
-4. **Replies.** The ticket gets the reply (what changed this time, or the
-   answer) with the preview links, rather than the summary. The MR's
-   description gets the new summary, which describes the whole change, and
-   the MR a comment with the reply. An answer or a question that changes
-   nothing goes only where the comments were: on the ticket, the MR, or both.
+4. **Replies.** The MR's description is the one place that explains the
+   whole change, and gets the new summary. People get the reply (in short,
+   what changed this time, or the answer) with the preview links and a link
+   to the MR, and only where the comments were: on the ticket, the MR, or
+   both. So do questions.
 5. **Starting one.** On GitHub, a comment that mentions the factory's user
    starts its first run on an issue, "implement" or not. From then on
    `trigger/githubcomments` follows the issue's conversation: any later
@@ -1858,7 +1859,7 @@ change there, and says in its summary what it checked and what it couldn't.
   leaves out the query of every address the browser opens.
 - **Screenshots.** The agent lists the ones that show the change, each with a
   caption (`Outcome.Screenshots`), and the engine puts up to six in the
-  result's comment, if the tracker implements `tracker.ImagePoster`. Only
+  MR's description (in the reply, when nothing changed), if the tracker implements `tracker.ImagePoster`. Only
   pictures from the agent's own directory are posted. One that can't be
   posted never fails a run.
 - **On GitHub,** which has no API for attaching pictures to an issue, set

@@ -37,7 +37,7 @@ func (p *posterTracker) PostImages(_ context.Context, id string, images []tracke
 	return urls, nil
 }
 
-func TestScreenshotsAreShownOnTheTicket(t *testing.T) {
+func TestScreenshotsAreShownInTheChangeRequest(t *testing.T) {
 	f := newFixture(t)
 	poster := &posterTracker{Fake: f.tracker}
 	f.project.Tracker = poster
@@ -61,11 +61,13 @@ func TestScreenshotsAreShownOnTheTicket(t *testing.T) {
 	if len(poster.images) != 1 || string(poster.images[0].Data) != png {
 		t.Fatalf("only the picture in the agent's directory may be posted, got %+v", poster.images)
 	}
-	cs := f.tracker.Comments("T-1")
-	body := cs[len(cs)-1].Body
+	body := f.api.Input(r.ChangeRequests["api"].ID).Description.Body
 	want := "The (new) button\n\n![The (new) button](https://pictures.test/T-1/" + poster.images[0].Name + ")"
 	if !strings.Contains(body, want) || strings.Count(body, "![") != 1 {
-		t.Errorf("comment:\n%s", body)
+		t.Errorf("description:\n%s", body)
+	}
+	if cs := f.tracker.Comments("T-1"); len(cs) != 1 || strings.Contains(cs[0].Body, "![") {
+		t.Errorf("the ticket has them too: %+v", cs)
 	}
 }
 
@@ -82,8 +84,8 @@ func TestScreenshotsThatCantBePostedDontFailTheRun(t *testing.T) {
 	if err != nil || r.Status != run.StatusSucceeded {
 		t.Fatalf("%v %s %s", err, r.Status, r.Error)
 	}
-	if cs := f.tracker.Comments("T-1"); strings.Contains(cs[len(cs)-1].Body, "Screenshots") {
-		t.Errorf("comment: %s", cs[len(cs)-1].Body)
+	if body := f.api.Input(r.ChangeRequests["api"].ID).Description.Body; strings.Contains(body, "Screenshots") {
+		t.Errorf("description: %s", body)
 	}
 }
 
@@ -137,5 +139,23 @@ func TestBrowserLoginNeedsAnOpener(t *testing.T) {
 	}
 	if r, err := f.start(); err != nil || r.Status != run.StatusSucceeded {
 		t.Fatalf("%v %+v", err, r)
+	}
+}
+
+// An answer has no change request, so its pictures go with it.
+func TestScreenshotsOfAnAnswer(t *testing.T) {
+	f := newFixture(t)
+	f.project.Tracker = &posterTracker{Fake: f.tracker}
+	f.agent.Func = func(ctx context.Context, task *agent.Task) (*agent.Outcome, error) {
+		p := filepath.Join(task.TempDir, "a.png")
+		os.WriteFile(p, []byte(png), 0o600)
+		return &agent.Outcome{Reply: "It's this button.", Screenshots: []agent.Screenshot{{Path: p}}}, nil
+	}
+	r, err := f.start()
+	if err != nil || r.Status != run.StatusSucceeded {
+		t.Fatalf("%v %s %s", err, r.Status, r.Error)
+	}
+	if cs := f.tracker.Comments("T-1"); len(cs) != 1 || !strings.HasPrefix(cs[0].Body, "It's this button.") || !strings.Contains(cs[0].Body, "![") {
+		t.Errorf("comments: %+v", cs)
 	}
 }

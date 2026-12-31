@@ -88,11 +88,11 @@ Everything else in the project's instructions still applies, such as coding conv
 
 When you have finished, write a JSON object to the file named by the HINZIEL_OUTCOME environment variable:
 {"summary": "...", "commit_message": "...", "manual_steps": ["..."], "question": "", "reply": "", "ignored": false}
-- summary: Markdown for the reviewers of the merge request and the people on the ticket: what you changed, why, and how you tested it.
+- summary: Markdown for the merge request's description, the one place that explains the whole change: what you changed, why, how to try it, how you tested it and what you couldn't test.
 - commit_message: optional; used for anything Hinziel commits after you.
 - manual_steps: things a human must do that the change can't carry, such as a secret to set in production. Empty if none.
 - question: leave empty, unless you can't continue without a decision from a human. Then don't guess: commit and push whatever is useful, put your question here, and stop. Hinziel posts it on the ticket and runs you again once it's answered.
-- reply: Markdown for the people on the ticket, when you answer a question instead of changing anything, or when the task says you're continuing your earlier work because of new comments: what you changed this time and how to try it, or your answer.
+- reply: Markdown for the people who asked, posted as a comment. If you changed something, keep it short, because it comes with a link to the merge request: in two or three sentences what's different for them now (when you continue earlier work: what you changed this time), then the first step to try it, anything important you couldn't test, and any question you have for them. Leave the rest to the summary. If you changed nothing and answer a question instead, this is your whole answer.
 - ignored: only when continuing your earlier work. Set it to true, and leave everything else empty, when the new comments ask nothing of you; then nothing is posted.`
 
 // outcomeFile is what the agent writes to $HINZIEL_OUTCOME.

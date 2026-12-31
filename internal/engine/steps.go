@@ -115,15 +115,35 @@ func (x *execution) addReviewComments(ctx context.Context) error {
 	return nil
 }
 
-// say posts msg where the people are who this run works for: on the ticket,
-// or in an iteration on what they commented on, change requests included.
-func (x *execution) say(ctx context.Context, msg core.Message) error {
+// descriptions are what the ticket's change requests say now, by repo, for
+// the forges that can tell.
+func (x *execution) descriptions(ctx context.Context) (map[string]string, error) {
+	crs, err := x.earlierChangeRequests(ctx)
+	if err != nil {
+		return nil, err
+	}
+	out := map[string]string{}
+	for _, cfg := range x.p.Repos {
+		reader, ok := cfg.Forge.(forge.ChangeRequestReader)
+		if cr := crs[cfg.Name]; ok && cr != nil {
+			if out[cfg.Name], err = reader.ChangeRequestDescription(ctx, cr); err != nil {
+				return nil, fmt.Errorf("repo %s: %w", cfg.Name, err)
+			}
+		}
+	}
+	return out, nil
+}
+
+// say posts where the people are who this run works for: on the ticket, or
+// in an iteration on what they commented on, change requests included. msg
+// gets the URL of the change request it's for, "" for the ticket.
+func (x *execution) say(ctx context.Context, msg func(on string) core.Message) error {
 	on := map[string]bool{}
 	for _, c := range x.r.Feedback {
 		on[c.On] = true
 	}
 	if len(on) == 0 || on[""] {
-		if err := x.p.Tracker.Comment(ctx, x.ticketID(), msg); err != nil {
+		if err := x.p.Tracker.Comment(ctx, x.ticketID(), msg("")); err != nil {
 			return err
 		}
 	}
@@ -133,7 +153,7 @@ func (x *execution) say(ctx context.Context, msg core.Message) error {
 	}
 	for _, cfg := range x.p.Repos {
 		if cr := crs[cfg.Name]; cr != nil && on[cr.URL] {
-			if err := cfg.Forge.CommentChangeRequest(ctx, cr, msg); err != nil {
+			if err := cfg.Forge.CommentChangeRequest(ctx, cr, msg(cr.URL)); err != nil {
 				return fmt.Errorf("repo %s: %w", cfg.Name, err)
 			}
 		}
@@ -579,6 +599,9 @@ func (x *execution) implement(ctx context.Context) error {
 		if p != nil && p.Outcome != nil {
 			task.Previous = p.Outcome
 		}
+		if task.Descriptions, err = x.descriptions(ctx); err != nil {
+			return err
+		}
 	}
 	task.Prompt = prompt(x.p, x.r, task)
 
@@ -751,35 +774,31 @@ func (x *execution) changeRequestInput(cfg Repo, related bool) forge.ChangeReque
 }
 
 func (x *execution) publish(ctx context.Context) error {
-	msg := publishMessage(x.r)
+	x.postScreenshots(ctx) // first: the descriptions show them
 	for _, cfg := range x.p.Repos {
 		cr, ok := x.r.ChangeRequests[cfg.Name]
 		if !ok {
 			continue
 		}
-		// The description was written when the change request was opened;
-		// human actions confirmed since then would still show as pending.
+		// The description explains the whole change. It was written when the
+		// change request was opened, by an earlier run perhaps, and human
+		// actions confirmed since then would still show as pending.
+		in := x.changeRequestInput(cfg, len(x.r.ChangeRequests) > 1)
+		var err error
 		if u, ok := cfg.Forge.(forge.ChangeRequestUpdater); ok {
-			in := x.changeRequestInput(cfg, len(x.r.ChangeRequests) > 1)
-			if err := u.UpdateChangeRequest(ctx, cr, in); err != nil {
-				return fmt.Errorf("repo %s: %w", cfg.Name, err)
-			}
+			err = u.UpdateChangeRequest(ctx, cr, in)
+		} else {
+			err = cfg.Forge.CommentChangeRequest(ctx, cr, in.Description)
 		}
-		if err := cfg.Forge.CommentChangeRequest(ctx, cr, withReply(x.r, msg)); err != nil {
+		if err != nil {
 			return fmt.Errorf("repo %s: %w", cfg.Name, err)
 		}
 	}
-	x.postScreenshots(ctx)
-	if x.r.Answered {
-		// Only whoever asked needs the answer.
-		if err := x.say(ctx, resultMessage(x.p, x.r)); err != nil {
-			return err
-		}
-	} else if err := x.p.Tracker.Comment(ctx, x.ticketID(), resultMessage(x.p, x.r)); err != nil {
+	if err := x.say(ctx, func(on string) core.Message { return resultMessage(x.p, x.r, on) }); err != nil {
 		return err
 	}
 	if l, ok := x.p.Tracker.(tracker.Linker); ok {
-		for _, link := range msg.Links {
+		for _, link := range publishMessage(x.r).Links {
 			if err := l.AddLink(ctx, x.ticketID(), link); err != nil {
 				x.logf(StepPublish, "adding link to the ticket failed: %v", err)
 			}

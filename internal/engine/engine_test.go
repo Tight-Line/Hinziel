@@ -188,7 +188,7 @@ func TestAcceptanceTwoReposEndToEnd(t *testing.T) {
 		}
 		// Left uncommitted on purpose: finalize_branch must commit it.
 		os.WriteFile(filepath.Join(api, "export_test.go"), []byte("package main\n"), 0o644)
-		return &agent.Outcome{Summary: "Added CSV export.", ManualSteps: []string{"Enable the export flag in production"}}, nil
+		return &agent.Outcome{Summary: "Added CSV export.", Reply: "You can export as CSV now.", ManualSteps: []string{"Enable the export flag in production"}}, nil
 	}
 
 	r, err := f.start()
@@ -268,14 +268,13 @@ func TestAcceptanceTwoReposEndToEnd(t *testing.T) {
 	if len(comments) != 1 || !strings.Contains(comments[0].Body, cr.URL) || !strings.Contains(comments[0].Body, wantURL) {
 		t.Errorf("ticket comments: %+v", comments)
 	}
-	// The summary is for the ticket; the change request has it already.
-	if !strings.HasPrefix(comments[0].Body, "Added CSV export.\n\n**Changes**") {
-		t.Errorf("the ticket lacks the summary: %q", comments[0].Body)
+	// The ticket gets the short version, and the way to the full one.
+	if b := comments[0].Body; !strings.HasPrefix(b, "You can export as CSV now.\n") || strings.Contains(b, "Added CSV export.") || strings.Contains(b, "Enable the export flag") ||
+		!strings.Contains(b, "**Full explanation, and what people still have to do**\n- api: "+cr.URL) || !strings.Contains(comments[0].Title, "ready for review") {
+		t.Errorf("the ticket's comment: %+v", comments[0])
 	}
-	for _, c := range f.api.Comments(cr.ID) {
-		if strings.Contains(c.Body, "Added CSV export.") {
-			t.Errorf("the change request got the summary twice: %q", c.Body)
-		}
+	if cs := f.api.Comments(cr.ID); len(cs) != 0 {
+		t.Errorf("the change request repeats its description: %+v", cs)
 	}
 	if !slices.ContainsFunc(f.tracker.Links("T-1"), func(l core.Link) bool { return l.URL == cr.URL }) {
 		t.Errorf("ticket links: %+v", f.tracker.Links("T-1"))
