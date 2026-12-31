@@ -81,7 +81,12 @@ type Run struct {
 	Snapshot
 	Request Request           `json:"request"`
 	Commits map[string]string `json:"commits,omitempty"` // repo name -> pushed head
+	// Start is where the ticket's branch stood when the run took it up, by
+	// repo; without an entry, the repo had no such branch yet.
+	Start   map[string]string `json:"start,omitempty"`
 	Outcome *agent.Outcome    `json:"outcome,omitempty"`
+	// Answered says that the agent only replied and changed nothing.
+	Answered bool `json:"answered,omitempty"`
 	// Feedback are the comments that made this run an iteration (Previous).
 	Feedback []tracker.Comment `json:"feedback,omitempty"`
 	// Approved lists the gates (step names) this run has been approved past.

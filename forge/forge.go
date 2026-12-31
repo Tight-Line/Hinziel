@@ -9,6 +9,7 @@ import (
 	"context"
 
 	"github.com/Tight-Line/hinziel/core"
+	"github.com/Tight-Line/hinziel/tracker"
 )
 
 // Forge hosts the code: clone/push credentials and merge/pull requests.
@@ -23,6 +24,15 @@ type Forge interface {
 // instead of adding a comment.
 type ChangeRequestUpdater interface {
 	UpdateChangeRequest(ctx context.Context, cr *ChangeRequest, in ChangeRequestInput) error
+}
+
+// ChangeRequestReader is optional: with it, what people write on a change
+// request is feedback for the agent, as are comments on the ticket.
+type ChangeRequestReader interface {
+	// ChangeRequestComments returns everything people and Hinziel wrote on
+	// cr, oldest first, with On set to its URL and Mine on Hinziel's own. A
+	// comment on a line says in its body which one.
+	ChangeRequestComments(ctx context.Context, cr *ChangeRequest) ([]tracker.Comment, error)
 }
 
 // GitRemote is everything the engine needs to clone and push.

@@ -121,6 +121,10 @@ func (d *fakeDispatcher) Resume(context.Context, tracker.TicketRef, string) (run
 func (d *fakeDispatcher) Answer(context.Context, tracker.TicketRef, string, string) (run.ID, error) {
 	return "", trigger.ErrNoQuestion
 }
+func (*fakeDispatcher) TicketOf(context.Context, string) (*tracker.TicketRef, error) {
+	return nil, nil
+}
+
 func (d *fakeDispatcher) Latest(context.Context, tracker.TicketRef) (*run.Snapshot, error) {
 	return nil, nil
 }

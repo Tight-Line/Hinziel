@@ -24,13 +24,17 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/Tight-Line/hinziel/core"
 	"github.com/Tight-Line/hinziel/forge"
 	"github.com/Tight-Line/hinziel/internal/apiclient"
+	"github.com/Tight-Line/hinziel/tracker"
+	ghtracker "github.com/Tight-Line/hinziel/tracker/github"
 )
 
 // Options configure a GitHub forge.
@@ -56,6 +60,7 @@ type Forge struct {
 var (
 	_ forge.Forge                = (*Forge)(nil)
 	_ forge.ChangeRequestUpdater = (*Forge)(nil)
+	_ forge.ChangeRequestReader  = (*Forge)(nil)
 	_ core.Checker               = (*Forge)(nil)
 )
 
@@ -189,9 +194,74 @@ func (f *Forge) openFor(ctx context.Context, branch string) (*forge.ChangeReques
 	return prs[0].changeRequest(), nil
 }
 
+// CommentChangeRequest ends the comment in the tracker's Signature, by which
+// Hinziel tells its own comments from a person's.
 func (f *Forge) CommentChangeRequest(ctx context.Context, cr *forge.ChangeRequest, msg core.Message) error {
 	path := f.repoPath() + "/issues/" + url.PathEscape(cr.ID) + "/comments"
-	return f.api.Do(ctx, http.MethodPost, path, nil, map[string]string{"body": msg.Markdown()}, nil)
+	return f.api.Do(ctx, http.MethodPost, path, nil, map[string]string{"body": msg.Markdown() + "\n\n" + ghtracker.Signature}, nil)
+}
+
+// remark is what GitHub returns for each of the three kinds of comment on a
+// pull request.
+type remark struct {
+	ID          int64     `json:"id"`
+	Body        string    `json:"body"`
+	CreatedAt   time.Time `json:"created_at"`   // a comment's
+	SubmittedAt time.Time `json:"submitted_at"` // a review's; zero until it's submitted
+	Path        string    `json:"path"`         // a line comment's
+	Line        int       `json:"line"`         // 0 once the line is gone
+	OldLine     int       `json:"original_line"`
+	User        struct {
+		Login string `json:"login"`
+	} `json:"user"`
+}
+
+// ChangeRequestComments returns the pull request's conversation, the
+// comments on its lines and the texts of its reviews.
+func (f *Forge) ChangeRequestComments(ctx context.Context, cr *forge.ChangeRequest) ([]tracker.Comment, error) {
+	var out []tracker.Comment
+	id := url.PathEscape(cr.ID)
+	for _, list := range []struct{ kind, path string }{{"comment", "/issues/" + id + "/comments"}, {"line", "/pulls/" + id + "/comments"}, {"review", "/pulls/" + id + "/reviews"}} {
+		for page := 1; ; page++ {
+			var rs []remark
+			q := url.Values{"per_page": {"100"}, "page": {strconv.Itoa(page)}}
+			if err := f.api.Do(ctx, http.MethodGet, f.repoPath()+list.path, q, nil, &rs); err != nil {
+				return nil, fmt.Errorf("comments on pull request #%s: %w", cr.ID, err)
+			}
+			for _, r := range rs {
+				at := r.CreatedAt
+				if at.IsZero() {
+					at = r.SubmittedAt
+				}
+				if at.IsZero() || strings.TrimSpace(r.Body) == "" {
+					continue // a draft, or a review that only approves or holds line comments
+				}
+				body := r.Body
+				if line := max(r.Line, 0); r.Path != "" {
+					where := "`" + r.Path + "`"
+					if line == 0 {
+						where += ", which has changed since"
+						line = r.OldLine
+					}
+					if line > 0 {
+						where = fmt.Sprintf("line %d of %s", line, where)
+					}
+					body = "(About " + where + ")\n" + body
+				}
+				out = append(out, tracker.Comment{
+					// The three kinds are numbered separately.
+					ID:     list.kind + "-" + strconv.FormatInt(r.ID, 10),
+					Author: r.User.Login, Body: body, At: at, On: cr.URL,
+					Mine: strings.HasSuffix(strings.TrimSpace(r.Body), ghtracker.Signature),
+				})
+			}
+			if len(rs) < 100 {
+				break
+			}
+		}
+	}
+	slices.SortStableFunc(out, func(a, b tracker.Comment) int { return a.At.Compare(b.At) })
+	return out, nil
 }
 
 // UpdateChangeRequest rewrites the description. The title stays as it was

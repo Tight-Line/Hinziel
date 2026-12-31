@@ -24,6 +24,9 @@ import (
 type fakeGitHub struct {
 	mu       sync.Mutex
 	comments []map[string]any // oldest first
+	lines    []map[string]any // comments on lines of pull requests
+	reviews  []map[string]any
+	listed   int // how often reviews were asked for
 	replies  map[string][]string
 	reacted  []string // "<comment id>:<content>"
 	closed   map[string]bool
@@ -47,6 +50,38 @@ func (f *fakeGitHub) comment(by, issue, body string) {
 	})
 }
 
+// line is a comment on a line of a pull request.
+func (f *fakeGitHub) line(by, pr, body string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	id := len(f.lines) + 1
+	now := time.Now().UTC().Format(time.RFC3339)
+	f.lines = append(f.lines, map[string]any{
+		"id": id, "body": body, "user": map[string]any{"login": by}, "path": "main.go", "line": 3,
+		"html_url":   "https://github.test/acme/app/pull/" + pr + "#discussion_r" + strconv.Itoa(id),
+		"created_at": now, "updated_at": now,
+	})
+}
+
+// review is a submitted review of pull request 9; at is when.
+func (f *fakeGitHub) review(by, body string, at time.Time) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	id := len(f.reviews) + 1
+	f.reviews = append(f.reviews, map[string]any{
+		"id": id, "body": body, "user": map[string]any{"login": by},
+		"html_url":     "https://github.test/acme/app/pull/9#pullrequestreview-" + strconv.Itoa(id),
+		"submitted_at": at.UTC().Format(time.RFC3339),
+	})
+}
+
+func (f *fakeGitHub) bot(by, issue, body string) {
+	f.comment(by, issue, body)
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.comments[len(f.comments)-1]["user"].(map[string]any)["type"] = "Bot"
+}
+
 // edit changes a comment's body, as when someone edits it on GitHub.
 func (f *fakeGitHub) edit(i int, body string) {
 	f.mu.Lock()
@@ -66,13 +101,26 @@ func (f *fakeGitHub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	switch path := r.URL.Path; {
 	case path == "/user":
 		json.NewEncoder(w).Encode(map[string]string{"login": f.login})
-	case path == repo+"/issues/comments" && r.Method == "GET":
+	case path == repo+"/pulls":
+		out := []map[string]any{}
+		if n := len(f.reviews); n > 0 {
+			out = append(out, map[string]any{"number": 9, "updated_at": f.reviews[n-1]["submitted_at"]})
+		}
+		json.NewEncoder(w).Encode(out)
+	case path == repo+"/pulls/9/reviews":
+		f.listed++
+		json.NewEncoder(w).Encode(f.reviews)
+	case (path == repo+"/issues/comments" || path == repo+"/pulls/comments") && r.Method == "GET":
 		// Like GitHub: updated at or after `since`, sorted by creation,
 		// a page at a time.
 		q := r.URL.Query()
 		since, _ := time.Parse(time.RFC3339, q.Get("since"))
 		var out []map[string]any
-		for _, c := range f.comments {
+		all := f.comments
+		if path == repo+"/pulls/comments" {
+			all = f.lines
+		}
+		for _, c := range all {
 			updated, _ := time.Parse(time.RFC3339, c["updated_at"].(string))
 			if !updated.Before(since) {
 				out = append(out, c)
@@ -97,6 +145,9 @@ func (f *fakeGitHub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		json.NewDecoder(r.Body).Decode(&body)
 		id := strings.TrimSuffix(strings.TrimPrefix(path, repo+"/issues/comments/"), "/reactions")
 		f.reacted = append(f.reacted, id+":"+body.Content)
+		w.Write([]byte("{}"))
+	case r.Method == "POST" && strings.HasPrefix(path, repo+"/pulls/comments/") && strings.HasSuffix(path, "/reactions"):
+		f.reacted = append(f.reacted, "line "+strings.TrimSuffix(strings.TrimPrefix(path, repo+"/pulls/comments/"), "/reactions"))
 		w.Write([]byte("{}"))
 	case r.Method == "POST" && strings.HasPrefix(path, repo+"/issues/") && strings.HasSuffix(path, "/comments"):
 		var body struct{ Body string }
@@ -131,6 +182,14 @@ type fakeDispatcher struct {
 	asking    map[string]bool
 	answers   []string
 	latest    map[string]*run.Snapshot // by issue
+	prs       map[string]string        // pull request's URL -> issue
+}
+
+func (d *fakeDispatcher) TicketOf(_ context.Context, url string) (*tracker.TicketRef, error) {
+	if issue := d.prs[url]; issue != "" {
+		return &tracker.TicketRef{ID: issue}, nil
+	}
+	return nil, nil
 }
 
 func (d *fakeDispatcher) Teardown(_ context.Context, ticket tracker.TicketRef, requestedBy string) (string, error) {
@@ -408,5 +467,98 @@ func TestCommentsAfterARunStartIterations(t *testing.T) {
 		if r := f.repliesTo(issue); len(r) > 0 {
 			t.Errorf("#%s: following a conversation must not reply, got %q", issue, r)
 		}
+	}
+}
+
+const pr9 = "https://github.test/acme/app/pull/9"
+
+// Everything people write on a pull request of issue 1 continues its work.
+func TestPullRequestIsFollowed(t *testing.T) {
+	for name, tc := range map[string]struct {
+		write    func(*fakeGitHub)
+		closed   bool
+		reaction string // "" = none, although the comment is picked up
+		ignored  bool
+	}{
+		"conversation":            {write: func(f *fakeGitHub) { f.comment("ante", "9", "Rename the button") }, reaction: "1:eyes"},
+		"line":                    {write: func(f *fakeGitHub) { f.line("ante", "9", "Why this?") }, reaction: "line 1"},
+		"review":                  {write: func(f *fakeGitHub) { f.review("ante", "Two things to fix.", time.Now()) }},
+		"bot that mentions":       {write: func(f *fakeGitHub) { f.bot("ci", "9", "@hinziel the build failed") }, reaction: "1:eyes"},
+		"closed, with a mention":  {write: func(f *fakeGitHub) { f.comment("ante", "9", "@hinziel one more thing") }, closed: true, reaction: "1:eyes"},
+		"closed":                  {write: func(f *fakeGitHub) { f.comment("ante", "9", "Thanks") }, closed: true, ignored: true},
+		"bot":                     {write: func(f *fakeGitHub) { f.bot("ci", "9", "Coverage: 80%") }, ignored: true},
+		"approval without a text": {write: func(f *fakeGitHub) { f.review("ante", "", time.Now()) }, ignored: true},
+		"review from before":      {write: func(f *fakeGitHub) { f.review("ante", "Old", time.Now().Add(-time.Hour)) }, ignored: true},
+		"Hinziel's own":           {write: func(f *fakeGitHub) { f.comment("hinziel", "9", "Done.\n\n"+ghtracker.Signature) }, ignored: true},
+		"another's pull request":  {write: func(f *fakeGitHub) { f.line("ante", "8", "@hinziel look") }, ignored: true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			tr, f := newTest(t, Options{})
+			f.closed["9"] = tc.closed
+			d := &fakeDispatcher{latest: map[string]*run.Snapshot{}, prs: map[string]string{pr9: "1"}}
+			d.setLatest("1", run.Snapshot{Status: run.StatusSucceeded})
+			start(t, tr, d)
+			tc.write(f)
+			f.comment("luka", "2", "@hinziel implement") // says when the others were read
+			eventually(t, "the run of #2", func() bool { return slices.Contains(d.requests(), "2 by github:luka") })
+			var got []string
+			if !tc.ignored {
+				eventually(t, "the iteration", func() bool { return len(d.requests()) == 2 })
+			}
+			time.Sleep(30 * time.Millisecond) // it's not picked up twice, or late
+			for _, r := range d.requests() {
+				if r != "2 by github:luka" {
+					got = append(got, r)
+				}
+			}
+			var reacted []string
+			for _, r := range f.reactions() {
+				if !strings.HasPrefix(r, "2:") || len(f.comments) == 1 && r != "1:eyes" {
+					reacted = append(reacted, r)
+				}
+			}
+			if len(f.comments) == 1 { // the reaction to #2's own comment
+				reacted = slices.DeleteFunc(reacted, func(r string) bool { return r == "1:eyes" })
+			}
+			if tc.ignored {
+				if len(got) != 0 || len(reacted) != 0 {
+					t.Errorf("requests %q, reactions %q", got, reacted)
+				}
+				return
+			}
+			if len(got) != 1 || !strings.HasPrefix(got[0], "1 by github:") || !strings.HasSuffix(got[0], "(iteration)") {
+				t.Errorf("requests %q", got)
+			}
+			if strings.Join(reacted, " ") != tc.reaction {
+				t.Errorf("reactions %q, want %q", reacted, tc.reaction)
+			}
+		})
+	}
+}
+
+func TestAnswerOnAPullRequestIsThankedThere(t *testing.T) {
+	tr, f := newTest(t, Options{})
+	d := &fakeDispatcher{asking: map[string]bool{"1": true}, prs: map[string]string{pr9: "1"}}
+	start(t, tr, d)
+	f.line("ante", "9", "The font.")
+	eventually(t, "the reply", func() bool { return len(f.repliesTo("9")) == 1 })
+	if len(f.repliesTo("1")) != 0 || !slices.Equal(d.answers, []string{"1: The font. by github:ante"}) {
+		t.Errorf("answers %q, replies on the issue %q", d.answers, f.repliesTo("1"))
+	}
+}
+
+// Reviews are read again only when their pull request changed.
+func TestReviewsAreNotReadForNothing(t *testing.T) {
+	tr, f := newTest(t, Options{})
+	tr.started = time.Now().Add(-time.Hour)
+	d := &fakeDispatcher{prs: map[string]string{}}
+	f.review("ante", "Fine", time.Now().Add(-10*time.Minute))
+	for range 3 {
+		if err := tr.pollReviews(t.Context(), d, wordRE("@hinziel")); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if f.listed != 1 {
+		t.Errorf("read %d times, want once", f.listed)
 	}
 }

@@ -7,10 +7,12 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/Tight-Line/hinziel/core"
 	"github.com/Tight-Line/hinziel/forge"
@@ -28,6 +30,7 @@ type fakeGitHub struct {
 	mu       sync.Mutex
 	prs      []map[string]any
 	comments map[int][]string
+	written  map[string][]map[string]any // "issues/1/comments" -> what GitHub lists there
 	posts    int
 }
 
@@ -88,6 +91,10 @@ func (f *fakeGitHub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		pr := f.prs[n-1]
 		switch {
+		case len(rest) == 2 && r.Method == "GET":
+			list := f.written[strings.TrimPrefix(path, repo+"/")]
+			page, _ := strconv.Atoi(r.URL.Query().Get("page"))
+			send(append([]map[string]any{}, list[min((page-1)*100, len(list)):min(page*100, len(list))]...))
 		case len(rest) == 2 && rest[1] == "comments" && r.Method == "POST":
 			f.comments[n] = append(f.comments[n], body["body"].(string))
 			send(map[string]any{})
@@ -232,4 +239,50 @@ func TestIntegration(t *testing.T) {
 		t.Skip("set HINZIEL_IT_GITHUB=1, GITHUB_TOKEN and GITHUB_TEST_REPO (and GITHUB_API_URL for Enterprise Server)")
 	}
 	forgetest.Run(t, New(Options{Repo: os.Getenv("GITHUB_TEST_REPO"), Token: os.Getenv("GITHUB_TOKEN"), BaseURL: os.Getenv("GITHUB_API_URL")}))
+}
+
+func TestChangeRequestComments(t *testing.T) {
+	f, fake := newTestForge(t, Options{})
+	fake.prs = []map[string]any{{"number": 1}}
+	at := func(m int) string { return time.Date(2026, 12, 31, 9, m, 0, 0, time.UTC).Format(time.RFC3339) }
+	who := func(l string) map[string]any { return map[string]any{"login": l} }
+	fake.written = map[string][]map[string]any{
+		"issues/1/comments": {
+			{"id": 1, "body": "Done.\n\n<!-- hinziel -->", "user": who("hinziel"), "created_at": at(1)},
+			{"id": 2, "body": "Rename it", "user": who("ana"), "created_at": at(4)},
+		},
+		"pulls/1/comments": {
+			{"id": 1, "body": "Why?", "user": who("ben"), "created_at": at(2), "path": "a.go", "line": 7, "original_line": 5},
+			{"id": 2, "body": "Gone?", "user": who("ben"), "created_at": at(3), "path": "a.go", "line": nil, "original_line": 5},
+		},
+		"pulls/1/reviews": {
+			{"id": 1, "body": "Two things.", "user": who("ben"), "submitted_at": at(5)},
+			{"id": 2, "body": "", "user": who("ben"), "submitted_at": at(6)},
+			{"id": 3, "body": "a draft", "user": who("ben")},
+		},
+	}
+	got, err := f.ChangeRequestComments(t.Context(), &forge.ChangeRequest{ID: "1", URL: "https://github.test/pull/1"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var lines []string
+	for _, c := range got {
+		if c.On != "https://github.test/pull/1" || c.Mine != (c.Author == "hinziel") {
+			t.Errorf("%+v", c)
+		}
+		if !c.Mine {
+			lines = append(lines, c.ID+" "+c.Author+": "+c.Body)
+		}
+	}
+	want := []string{"line-1 ben: (About line 7 of `a.go`)\nWhy?", "line-2 ben: (About line 5 of `a.go`, which has changed since)\nGone?", "comment-2 ana: Rename it", "review-1 ben: Two things."}
+	if !slices.Equal(lines, want) {
+		t.Errorf("got  %q\nwant %q", lines, want)
+	}
+
+	for i := range 150 {
+		fake.written["issues/1/comments"] = append(fake.written["issues/1/comments"], map[string]any{"id": 10 + i, "body": "x", "user": who("ana"), "created_at": at(7)})
+	}
+	if got, err := f.ChangeRequestComments(t.Context(), &forge.ChangeRequest{ID: "1"}); err != nil || len(got) != 155 {
+		t.Errorf("%d comments, %v; want every page's", len(got), err)
+	}
 }

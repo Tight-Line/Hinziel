@@ -253,3 +253,80 @@ func TestFirstRunThatOnlyAnswersSucceedsAndIsFollowed(t *testing.T) {
 		t.Fatalf("iteration: %s %s, change requests %+v", r.Status, r.Error, r.ChangeRequests)
 	}
 }
+
+// What people write on the merge request is feedback, and the answer goes
+// there and nowhere else.
+func TestIterationOnMergeRequestComments(t *testing.T) {
+	f := newFixture(t)
+	cr := firstRun(t, f).ChangeRequests["api"]
+	onTicket, onCR := len(f.tracker.Comments("T-1")), len(f.api.Comments(cr.ID))
+
+	f.api.AddComment(cr, "ana", "Why CSV?")
+	f.agent.Func = func(ctx context.Context, task *agent.Task) (*agent.Outcome, error) {
+		if len(task.Feedback) != 1 || task.Feedback[0].Body != "Why CSV?" || !strings.Contains(task.Prompt, "**ana** (on the merge request "+cr.URL+"):") {
+			t.Errorf("feedback %+v, prompt:\n%s", task.Feedback, task.Prompt)
+		}
+		return &agent.Outcome{Reply: "Because Excel opens it."}, nil
+	}
+	if r := f.iterate(); r.Status != run.StatusSucceeded {
+		t.Fatalf("%s %s", r.Status, r.Error)
+	}
+	if got := f.api.Comments(cr.ID)[onCR:]; len(got) != 1 || !strings.HasPrefix(got[0].Body, "Because Excel opens it.") {
+		t.Errorf("on the merge request: %+v", got)
+	}
+	if got := f.tracker.Comments("T-1")[onTicket:]; len(got) != 0 {
+		t.Errorf("the ticket got it too: %+v", got)
+	}
+
+	if desc := f.api.Input(cr.ID).Description.Body; !strings.Contains(desc, "Added CSV export.") {
+		t.Errorf("the answer replaced the description: %q", desc)
+	}
+
+	// Its own reply is no feedback. A question is asked where the comment
+	// was, and answered there.
+	onCR = len(f.api.Comments(cr.ID))
+	f.api.AddComment(cr, "ana", "Make it bigger.")
+	calls := 0
+	f.agent.Func = func(ctx context.Context, task *agent.Task) (*agent.Outcome, error) {
+		if calls++; calls == 1 {
+			if len(task.Feedback) != 1 {
+				t.Errorf("feedback: %+v", task.Feedback)
+			}
+			return nil, &core.NeedsInputError{Question: "The font?"}
+		}
+		if len(task.Feedback) != 2 || task.Feedback[1].Body != "Yes." {
+			t.Errorf("feedback after the answer: %+v", task.Feedback)
+		}
+		commitAndPush(t, checkout(task, "api"), "font.go", "package main // big\n")
+		return &agent.Outcome{Summary: "CSV export, bigger.", Reply: "It's bigger now."}, nil
+	}
+	r := f.iterate()
+	if r.Status != run.StatusNeedsInput {
+		t.Fatalf("%s %s", r.Status, r.Error)
+	}
+	if got := f.api.Comments(cr.ID)[onCR:]; len(got) != 1 || !strings.Contains(got[0].Body, "The font?") || len(f.tracker.Comments("T-1")) != onTicket {
+		t.Errorf("the question: %+v", got)
+	}
+	f.api.AddComment(cr, "ana", "Yes.")
+	if err := f.eng.Resume(f.ctx, r.ID); err != nil {
+		t.Fatal(err)
+	}
+	if r = f.load(r.ID); r.Status != run.StatusSucceeded || r.ChangeRequests["api"].URL != cr.URL {
+		t.Errorf("after the answer: %s %s %+v", r.Status, r.Error, r.ChangeRequests)
+	}
+	if got := f.api.Comments(cr.ID)[onCR:]; len(got) != 2 || !strings.HasPrefix(got[1].Body, "It's bigger now.") {
+		t.Errorf("the change: %+v", got)
+	}
+
+	// Asked in both places, answered in both.
+	onTicket, onCR = len(f.tracker.Comments("T-1")), len(f.api.Comments(cr.ID))
+	f.api.AddComment(cr, "ana", "How big?")
+	f.tracker.AddComment("T-1", "pm", "How big is it?")
+	f.agent.Func = func(context.Context, *agent.Task) (*agent.Outcome, error) {
+		return &agent.Outcome{Reply: "14 points."}, nil
+	}
+	f.iterate()
+	if a, b := len(f.tracker.Comments("T-1"))-onTicket, len(f.api.Comments(cr.ID))-onCR; a != 1 || b != 1 {
+		t.Errorf("%d answers on the ticket and %d on the merge request, want one each", a, b)
+	}
+}

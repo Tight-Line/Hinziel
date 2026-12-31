@@ -104,6 +104,9 @@ type Comment struct {
 	// Mine marks a comment Hinziel posted itself, which is never feedback
 	// (agent.Task.Feedback): the factory must not answer itself.
 	Mine bool `json:"mine,omitempty"`
+	// On is the URL of the change request it was written on, "" for the
+	// ticket itself.
+	On string `json:"on,omitempty"`
 }
 
 type Attachment struct {

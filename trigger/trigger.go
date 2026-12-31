@@ -36,6 +36,9 @@ type Dispatcher interface {
 	Get(ctx context.Context, id run.ID) (*run.Snapshot, error)
 	// Latest returns the most recent run for a ticket, or nil.
 	Latest(ctx context.Context, ticket tracker.TicketRef) (*run.Snapshot, error)
+	// TicketOf returns the ticket whose run opened the change request at
+	// url, or nil if none did.
+	TicketOf(ctx context.Context, url string) (*tracker.TicketRef, error)
 	// Answer gives text as the answer to the question the ticket's latest
 	// run waits on (status needs_input), by whoever by is, and continues the
 	// run. With no such run it returns trigger.ErrNoQuestion.

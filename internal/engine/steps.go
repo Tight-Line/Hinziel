@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"maps"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -64,6 +65,9 @@ func (x *execution) fetchTicket(ctx context.Context) error {
 		return err
 	}
 	x.r.Ticket = t
+	if err := x.addReviewComments(ctx); err != nil {
+		return err
+	}
 	if err := x.findFeedback(ctx); err != nil {
 		return err
 	}
@@ -72,6 +76,68 @@ func (x *execution) fetchTicket(ctx context.Context) error {
 	}
 	x.downloadAttachments(ctx)
 	x.moveTicket(ctx, tracker.StageInProgress)
+	return nil
+}
+
+// earlierChangeRequests are the ones the ticket's runs opened, by repo: the
+// latest run's, where several did.
+func (x *execution) earlierChangeRequests(ctx context.Context) (map[string]*forge.ChangeRequest, error) {
+	runs, err := x.e.store.List(ctx, run.Filter{Factory: x.p.Name, Ticket: &x.r.Request.Ticket})
+	if err != nil {
+		return nil, err
+	}
+	slices.SortStableFunc(runs, func(a, b run.Snapshot) int { return a.StartedAt.Compare(b.StartedAt) })
+	out := map[string]*forge.ChangeRequest{}
+	for _, r := range runs {
+		maps.Copy(out, r.ChangeRequests)
+	}
+	return out, nil
+}
+
+// addReviewComments adds what's written on the ticket's change requests to
+// the ticket's comments, for the forges that can tell.
+func (x *execution) addReviewComments(ctx context.Context) error {
+	crs, err := x.earlierChangeRequests(ctx)
+	if err != nil {
+		return err
+	}
+	for _, cfg := range x.p.Repos {
+		reader, ok := cfg.Forge.(forge.ChangeRequestReader)
+		if cr := crs[cfg.Name]; ok && cr != nil {
+			cs, err := reader.ChangeRequestComments(ctx, cr)
+			if err != nil {
+				return fmt.Errorf("repo %s: %w", cfg.Name, err)
+			}
+			x.r.Ticket.Comments = append(x.r.Ticket.Comments, cs...)
+		}
+	}
+	slices.SortStableFunc(x.r.Ticket.Comments, func(a, b tracker.Comment) int { return a.At.Compare(b.At) })
+	return nil
+}
+
+// say posts msg where the people are who this run works for: on the ticket,
+// or in an iteration on what they commented on, change requests included.
+func (x *execution) say(ctx context.Context, msg core.Message) error {
+	on := map[string]bool{}
+	for _, c := range x.r.Feedback {
+		on[c.On] = true
+	}
+	if len(on) == 0 || on[""] {
+		if err := x.p.Tracker.Comment(ctx, x.ticketID(), msg); err != nil {
+			return err
+		}
+	}
+	crs, err := x.earlierChangeRequests(ctx)
+	if err != nil {
+		return err
+	}
+	for _, cfg := range x.p.Repos {
+		if cr := crs[cfg.Name]; cr != nil && on[cr.URL] {
+			if err := cfg.Forge.CommentChangeRequest(ctx, cr, msg); err != nil {
+				return fmt.Errorf("repo %s: %w", cfg.Name, err)
+			}
+		}
+	}
 	return nil
 }
 
@@ -250,6 +316,7 @@ func (x *execution) prepareWorkspace(ctx context.Context) error {
 			x.r.Branch = names.Branch(x.r.Ticket.Key, x.r.Ticket.Title)
 		}
 	}
+	x.r.Start = map[string]string{}
 	for _, cfg := range x.p.Repos {
 		ws, err := x.repo(ctx, cfg.Name)
 		if err != nil {
@@ -268,6 +335,11 @@ func (x *execution) prepareWorkspace(ctx context.Context) error {
 		// repo the ticket doesn't touch gets no remote branch, MR or CI run.
 		if err := ws.CheckoutBranch(ctx, x.r.Branch, start); err != nil {
 			return fmt.Errorf("repo %s: %w", cfg.Name, err)
+		}
+		if exists {
+			if x.r.Start[cfg.Name], err = ws.Head(ctx); err != nil {
+				return err
+			}
 		}
 		x.logf(StepPrepareWorkspace, "%s: branch %s from %s", cfg.Name, x.r.Branch, start)
 	}
@@ -588,9 +660,35 @@ func (x *execution) finalizeBranch(ctx context.Context) error {
 		x.r.Commits[cfg.Name] = head
 		x.logf(StepFinalizeBranch, "%s: %s pushed", cfg.Name, short(head))
 	}
-	if len(x.r.Commits) == 0 && !x.answered() {
+	if err := x.findAnswer(ctx); err != nil {
+		return err
+	}
+	if len(x.r.Commits) == 0 && !x.r.Answered {
 		return &core.NeedsInputError{Question: noChangesQuestion(x.r)}
 	}
+	return nil
+}
+
+// findAnswer sets Answered if the agent replied and left every branch where
+// it was, with its change request open already. The run then has nothing new
+// to deploy or to describe.
+func (x *execution) findAnswer(ctx context.Context) error {
+	x.r.Answered = false
+	if x.r.Outcome == nil || strings.TrimSpace(x.r.Outcome.Reply) == "" {
+		return nil
+	}
+	if len(x.r.Commits) > 0 {
+		crs, err := x.earlierChangeRequests(ctx)
+		if err != nil {
+			return err
+		}
+		for repo, head := range x.r.Commits {
+			if head != x.r.Start[repo] || crs[repo] == nil {
+				return nil
+			}
+		}
+	}
+	x.r.Answered = true
 	return nil
 }
 
@@ -672,7 +770,12 @@ func (x *execution) publish(ctx context.Context) error {
 		}
 	}
 	x.postScreenshots(ctx)
-	if err := x.p.Tracker.Comment(ctx, x.ticketID(), resultMessage(x.p, x.r)); err != nil {
+	if x.r.Answered {
+		// Only whoever asked needs the answer.
+		if err := x.say(ctx, resultMessage(x.p, x.r)); err != nil {
+			return err
+		}
+	} else if err := x.p.Tracker.Comment(ctx, x.ticketID(), resultMessage(x.p, x.r)); err != nil {
 		return err
 	}
 	if l, ok := x.p.Tracker.(tracker.Linker); ok {

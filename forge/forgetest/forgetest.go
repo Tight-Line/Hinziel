@@ -11,12 +11,14 @@ import (
 	"strconv"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/Tight-Line/hinziel/core"
 	"github.com/Tight-Line/hinziel/forge"
 	"github.com/Tight-Line/hinziel/internal/gittest"
 	"github.com/Tight-Line/hinziel/internal/testutil"
 	"github.com/Tight-Line/hinziel/internal/workspace"
+	"github.com/Tight-Line/hinziel/tracker"
 )
 
 // Fake is a forge.Forge whose git remote is a local bare repository. Change
@@ -30,12 +32,14 @@ type Fake struct {
 	crs      map[string]*forge.ChangeRequest // by source branch
 	inputs   map[string]forge.ChangeRequestInput
 	comments map[string][]core.Message
+	written  map[string][]tracker.Comment // by people and Hinziel
 	opens    int
 }
 
 var (
 	_ forge.Forge                = (*Fake)(nil)
 	_ forge.ChangeRequestUpdater = (*Fake)(nil)
+	_ forge.ChangeRequestReader  = (*Fake)(nil)
 )
 
 // NewFake creates a bare repository in dir whose branch has one commit with
@@ -50,6 +54,7 @@ func NewFake(dir, branch string, files map[string]string) (*Fake, error) {
 		crs:           map[string]*forge.ChangeRequest{},
 		inputs:        map[string]forge.ChangeRequestInput{},
 		comments:      map[string][]core.Message{},
+		written:       map[string][]tracker.Comment{},
 	}, nil
 }
 
@@ -85,7 +90,21 @@ func (f *Fake) CommentChangeRequest(_ context.Context, cr *forge.ChangeRequest, 
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.comments[cr.ID] = append(f.comments[cr.ID], msg)
+	f.written[cr.ID] = append(f.written[cr.ID], tracker.Comment{Author: "hinziel", Body: msg.Body, At: time.Now(), Mine: true, On: cr.URL})
 	return nil
+}
+
+// AddComment is a person's comment on a change request.
+func (f *Fake) AddComment(cr *forge.ChangeRequest, author, body string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.written[cr.ID] = append(f.written[cr.ID], tracker.Comment{Author: author, Body: body, At: time.Now(), On: cr.URL})
+}
+
+func (f *Fake) ChangeRequestComments(_ context.Context, cr *forge.ChangeRequest) ([]tracker.Comment, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return slices.Clone(f.written[cr.ID]), nil
 }
 
 func (f *Fake) UpdateChangeRequest(_ context.Context, cr *forge.ChangeRequest, in forge.ChangeRequestInput) error {

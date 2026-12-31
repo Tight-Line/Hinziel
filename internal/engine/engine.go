@@ -592,7 +592,11 @@ func (x *execution) fail(ctx context.Context, rec *run.StepRecord, err error) er
 			return serr
 		}
 		x.logf(rec.Name, "needs input: %s", needs.Question)
-		x.ticketComment(ctx, questionMessage(needs.Question))
+		if needs.ID != "" { // a component's, such as a login: nobody's comment led to it
+			x.ticketComment(ctx, questionMessage(needs.Question))
+		} else if err := x.say(ctx, questionMessage(needs.Question)); err != nil {
+			x.logf(rec.Name, "posting the question failed: %v", err)
+		}
 		x.moveTicket(ctx, tracker.StageBlocked)
 		x.emit(ctx, notify.EventRunNeedsInput)
 		return nil
@@ -650,7 +654,7 @@ func (x *execution) skipReason(name string) string {
 	if x.ignored() && slices.Index(Pipeline, name) > slices.Index(Pipeline, StepImplement) {
 		return "the new comments asked nothing of the agent"
 	}
-	if x.answered() && (name == StepOpenChangeRequest || name == StepDeploy) {
+	if x.r.Answered && (name == StepOpenChangeRequest || name == StepDeploy) {
 		return "the agent only answered"
 	}
 	noEnv := x.p.Provisioner == nil
@@ -784,16 +788,6 @@ func (x *execution) ensureEnvironment(ctx context.Context, base bool) error {
 		x.logf(name, "done")
 	}
 	return nil
-}
-
-// answered reports whether the agent only replied: it changed nothing, which
-// finalize_branch found, and answered the ticket (agent.Outcome.Reply). The
-// run then has no change request and nothing new to deploy.
-func (x *execution) answered() bool {
-	if x.r.Outcome == nil || strings.TrimSpace(x.r.Outcome.Reply) == "" || len(x.r.Commits) > 0 {
-		return false
-	}
-	return x.record(StepFinalizeBranch).Status == stepDone || x.r.CurrentStep == StepFinalizeBranch
 }
 
 // ignored reports whether the agent found nothing to do in an iteration's

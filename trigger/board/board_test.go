@@ -63,6 +63,10 @@ func (d *fakeDispatcher) Resume(_ context.Context, ticket tracker.TicketRef, by 
 	return s.ID, nil
 }
 
+func (*fakeDispatcher) TicketOf(context.Context, string) (*tracker.TicketRef, error) {
+	return nil, nil
+}
+
 func (d *fakeDispatcher) Latest(_ context.Context, ticket tracker.TicketRef) (*run.Snapshot, error) {
 	d.mu.Lock()
 	defer d.mu.Unlock()

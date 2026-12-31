@@ -211,8 +211,6 @@ scope until we choose to revisit it.
 
 - A zero-code setup. A YAML front end over the ready-made components may come
   later, once the library is rich enough (§10).
-- Reacting to review comments on MRs. Iterating on feedback in the ticket is
-  [Iteration](#iteration) (GitHub issues so far); comments on the MR may follow.
 - Multi-tenant/public SaaS deployment.
 - Production rollout in the core. A factory's work ends at reviewed MRs and a
   working preview. Merging, canaries, feature flags and production deploys
@@ -564,7 +562,8 @@ the question and keeps it on the run; the answer goes back to that
 component alone, as `core.Answer(ctx, ID)` when its step runs again, and is
 forgotten once the step passes or asks again. It's given with `answer
 <run-id> <answer>`, or by a trigger (`Dispatcher.Answer`): with
-`trigger/githubcomments`, the next comment anyone makes on the issue.
+`trigger/githubcomments`, the next comment anyone makes on the issue or its
+pull request.
 `deploy/scratchorg` asks this way for a Dev Hub login on a host that has
 none, so a factory in a client's infrastructure needs no connected app.
 
@@ -610,7 +609,10 @@ state, so `deploy_base` doesn't deploy the same commit again.
    successful run read it are the feedback, minus those the factory wrote
    itself (`tracker.Comment.Mine`; GitHub's tracker tells them by their
    `Signature`), so the factory never answers itself. Comments that came in
-   while that run worked count, as it never saw them.
+   while that run worked count, as it never saw them. What people write on
+   the ticket's MRs counts too, where the forge can read it
+   (`forge.ChangeRequestReader`; GitHub: the conversation, comments on lines
+   and the texts of reviews).
 2. **The prompt** says the agent is continuing its own work, quotes its
    previous summary, and lists the feedback apart from the earlier
    comments. `agent.Task` has `Previous *Outcome` and `Feedback`. The
@@ -619,7 +621,7 @@ state, so `deploy_base` doesn't deploy the same commit again.
 3. **The agent decides what the feedback asks of it.** A change: it makes
    it on top of the branch. A question: it answers (`Outcome.Reply`)
    without changing anything. Something it would have to guess at: it asks
-   on the ticket, as in a first run, and the next comment continues the
+   where the comment was, and the next comment continues the
    same iteration with the answer. Nothing, because people were talking among
    themselves: it reports `Outcome.Ignored`, and the run ends after
    `implement` without posting.
@@ -630,7 +632,8 @@ state, so `deploy_base` doesn't deploy the same commit again.
 4. **Replies.** The ticket gets the reply (what changed this time, or the
    answer) with the preview links, rather than the summary. The MR's
    description gets the new summary, which describes the whole change, and
-   the MR a comment with the reply.
+   the MR a comment with the reply. An answer or a question that changes
+   nothing goes only where the comments were: on the ticket, the MR, or both.
 5. **Starting one.** On GitHub, a comment that mentions the factory's user
    starts its first run on an issue, "implement" or not. From then on
    `trigger/githubcomments` follows the issue's conversation: any later
@@ -639,7 +642,9 @@ state, so `deploy_base` doesn't deploy the same commit again.
    reaction, not a reply, so it talks only when it has something to say.
    A comment that arrives while a run works starts one when it succeeds
    (kept in memory: lost if the daemon restarts meanwhile). Following stops
-   when the issue is closed; a mention starts it again. An iteration request that finds no new comments, because an
+   when the issue is closed; a mention starts it again. It follows the pull
+   requests its runs opened in the same way, except that bots there have to
+   mention it. An iteration request that finds no new comments, because an
    earlier one already read them, ends without doing anything. From the
    CLI, `run <ticket>` on a ticket with new comments since its last
    successful run is an iteration too.
@@ -679,7 +684,7 @@ and the plain data types around it.
 |---|---|---|
 | [`core`](./core) | `Message`, `Link`, `NeedsInputError`, `RetryableError`, `WaitError`, `Checker`, `NeedTools` | — |
 | [`tracker`](./tracker/tracker.go) | `Tracker` + optional `StageMover`, `Linker`, `AttachmentFetcher`, `ImagePoster`, `DoneChecker`; `Ticket`, `TicketRef`, `Stage` | core |
-| [`forge`](./forge/forge.go) | `Forge` + optional `ChangeRequestUpdater`; `GitRemote`, `ChangeRequest`, `ChangeRequestInput` | core |
+| [`forge`](./forge/forge.go) | `Forge` + optional `ChangeRequestUpdater`, `ChangeRequestReader`; `GitRemote`, `ChangeRequest`, `ChangeRequestInput` | core |
 | [`agent`](./agent/agent.go) | `Agent`; `Task`, `Checkout`, `Outcome`, `Usage` | tracker, env |
 | [`env`](./env/env.go) | `Provisioner` + optional `Lister`; `Spec`, `Environment` (with `Endpoints`, `Actions`), `Host`, `SSHAccess`, `Action` | — |
 | [`dns`](./dns/dns.go) | `Provider`; `Record` | — |

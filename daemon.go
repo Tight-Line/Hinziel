@@ -171,6 +171,21 @@ func (d *dispatcher) Teardown(ctx context.Context, ticket tracker.TicketRef, req
 	return en.Environment.Name, nil
 }
 
+func (d *dispatcher) TicketOf(ctx context.Context, url string) (*tracker.TicketRef, error) {
+	runs, err := d.cli.eng.Store().List(ctx, run.Filter{Factory: d.factory})
+	if err != nil {
+		return nil, err
+	}
+	for _, r := range runs {
+		for _, cr := range r.ChangeRequests {
+			if cr.URL == url && r.Ticket != nil {
+				return &r.Ticket.Ref, nil
+			}
+		}
+	}
+	return nil, nil
+}
+
 // Answer gives the ticket's latest run, which must need input, the answer
 // and queues it to continue.
 func (d *dispatcher) Answer(ctx context.Context, ticket tracker.TicketRef, text, by string) (run.ID, error) {

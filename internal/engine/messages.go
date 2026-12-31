@@ -36,7 +36,7 @@ func prompt(p *Project, r *run.Run, task *agent.Task) string {
 	if earlier := earlierComments(t.Comments, task.Feedback); len(earlier) > 0 {
 		b.WriteString("\n## Comments on the ticket\n")
 		for _, c := range earlier {
-			fmt.Fprintf(&b, "\n**%s:**\n%s\n", c.Author, c.Body)
+			writeComment(&b, c)
 		}
 	}
 	if task.Previous != nil {
@@ -104,6 +104,14 @@ func prompt(p *Project, r *run.Run, task *agent.Task) string {
 	return b.String()
 }
 
+func writeComment(b *strings.Builder, c tracker.Comment) {
+	where := ""
+	if c.On != "" {
+		where = " (on the merge request " + c.On + ")"
+	}
+	fmt.Fprintf(b, "\n**%s**%s:\n%s\n", c.Author, where, c.Body)
+}
+
 // earlierComments are the ticket's comments that aren't feedback.
 func earlierComments(all, feedback []tracker.Comment) []tracker.Comment {
 	var out []tracker.Comment
@@ -126,20 +134,20 @@ func writeIteration(b *strings.Builder, task *agent.Task) {
 	if s := strings.TrimSpace(task.Previous.Reply); s != "" {
 		fmt.Fprintf(b, "\nWhat you told the people on the ticket:\n\n%s\n", quote(s))
 	}
-	b.WriteString("\n## New comments\n\nPeople commented on the ticket since then:\n")
+	b.WriteString("\n## New comments\n\nPeople commented on the ticket or its merge requests since then:\n")
 	for _, c := range task.Feedback {
-		fmt.Fprintf(b, "\n**%s:**\n%s\n", c.Author, c.Body)
+		writeComment(b, c)
 	}
 	b.WriteString(`
 ## What to do now
 
-Hinziel follows the ticket's conversation, so these comments may or may not be meant for you. Decide what they ask of you:
+Hinziel follows the conversation on the ticket and its merge requests, so these comments may or may not be meant for you. Decide what they ask of you:
 - A change, or a fix to your earlier work: make it on top of what's on the branch, and try it as before. Change only what they ask for.
 - A question: answer it. Don't change anything unless they ask you to.
-- Something you'd have to guess at (it can be read more than one way, or leaves out a choice the people on the ticket would want to make): ask your question instead of building, and stop. The next comment on the ticket wakes you with the answer.
+- Something you'd have to guess at (it can be read more than one way, or leaves out a choice the people on the ticket would want to make): ask your question instead of building, and stop. The next comment there wakes you with the answer.
 - Nothing (people talking among themselves, a thanks, a note for someone else): change nothing, and report that you ignored them.
 
-Your summary describes the whole change as it stands now, since it replaces the merge request's description. Your reply is what the people on the ticket read: what you changed this time and how to try it, or your answer.
+Your summary describes the whole change as it stands now, since it replaces the merge request's description. Your reply is what the people who commented read, on the ticket or the merge request: what you changed this time and how to try it, or your answer.
 `)
 }
 
