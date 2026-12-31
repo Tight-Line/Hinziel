@@ -57,12 +57,10 @@ who runs the AI and whose credentials it has.
 - **The factory** is the hosted agent without the conversation: a ticket in,
   a change out, which suits a team that only wants the result.
 
-All three share the library below. How they might become a product (who
-each is for, where a hosted agent would live, a Salesforce package, and
-what's already on the market) is in [docs/product.md](docs/product.md). In
-short: not for now. The market already has what we'd sell, and the niche
-left (an anonymized scratch org for clients without enough sandboxes) is
-small.
+All three share the library below. We looked at turning them into a product
+and decided against it: Hinziel stays open source. The reasoning (who each
+is for, where a hosted agent would live, and what's already on the market)
+is in [docs/product.md](docs/product.md).
 
 ### The library
 
@@ -153,7 +151,7 @@ microservices or mobile product (§12).
 ### Open core
 
 Hinziel is open source. **The core is free:** the library, the pipeline, the
-build-a-factory skill and the ready-made integrations (GitHub, GitLab, Jira,
+build-a-factory skill and the ready-made integrations (GitHub, GitLab,
 Trello, …). Integrations stay free on purpose. Each one makes the core useful
 to more people, and the skill writes a missing one cheaply anyway.
 

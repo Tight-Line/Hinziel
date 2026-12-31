@@ -1,9 +1,13 @@
 # Turning Hinziel into a product: notes
 
-*As of 2026-12-21.* **Conclusion so far: no product for now.** The market
-already has what we'd sell, and the niche left to us is small and easy for
-Salesforce to close ([Conclusion](#conclusion-so-far)). Hinziel stays
-the open toolkit we deliver client work with.
+*Written 2026-12-21, last changed 2026-12-31.* **Hinziel is open source, and
+we're not turning it into a product.** Tight Line sells the work of its
+people, not software. Hinziel is where we work through the technical problems
+of agentic development in the open, so that clients can judge how we think.
+
+What follows is the record of the product we considered. The market already
+has what we'd sell, and the niche left to us is small and easy for Salesforce
+to close ([Conclusion](#conclusion-so-far)).
 
 The [three ways to drive Hinziel](../README.md#three-ways-to-drive-it) suggest
 three audiences. This document covers:
@@ -289,7 +293,7 @@ healthcare-adjacent and public-sector organisations. It would be sold as a
 service with the agent doing most of the work, not as a self-serve app
 against Salesforce's free tools.
 
-In that picture, which we're not pursuing for now
+In that picture, which we're not pursuing
 ([Conclusion](#conclusion-so-far)):
 - the **hosted agent** is the product;
 - the **agent MCP** and the **Salesforce package** are the ways in;
