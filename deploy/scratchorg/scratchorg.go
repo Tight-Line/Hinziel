@@ -742,6 +742,7 @@ func (o *Org) sf(ctx context.Context, dir string, out any, args ...string) error
 		Name    string          `json:"name"`
 		Message string          `json:"message"`
 		Result  json.RawMessage `json:"result"`
+		Data    json.RawMessage `json:"data"` // what's behind some errors
 	}
 	if err := json.Unmarshal(stdout.Bytes(), &resp); err != nil {
 		if runErr != nil {
@@ -757,6 +758,9 @@ func (o *Org) sf(ctx context.Context, dir string, out any, args ...string) error
 	}
 	if runErr != nil || resp.Status != 0 {
 		msg := resp.Message
+		if errs := apiErrors(resp.Data); errs != "" {
+			msg = errs // the message only says to look there
+		}
 		if why := deployFailure(resp.Result); why != "" {
 			msg = strings.TrimSpace(msg + "\n" + why)
 		}

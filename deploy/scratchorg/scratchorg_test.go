@@ -656,6 +656,30 @@ func TestDeployRunsSetupOnceAndTheRestEveryTime(t *testing.T) {
 	}
 }
 
+// sf's message says only that there were several errors; they're in data.
+func TestSeveralAPIErrors(t *testing.T) {
+	run := func(out string) error {
+		file := filepath.Join(t.TempDir(), "out.json")
+		if err := os.WriteFile(file, []byte(out), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		o := New(Options{DevHub: "hub", SF: []string{"sh", "-c", `cat "$0"; exit 1`, file}})
+		return o.sf(t.Context(), "", nil, "org", "create", "scratch")
+	}
+	const start = `{"status":1,"name":"MULTIPLE_API_ERRORS","message":"Multiple errors returned.\n  Check ` + "`error.data`" + ` for the error details"`
+	for data, want := range map[string]string{
+		`,"data":[{"message":"no snapshot named base","errorCode":"INVALID_INPUT","fields":["Snapshot"]},{"message":"try later","errorCode":"UNAVAILABLE","fields":[]}]`: "sf org create scratch: MULTIPLE_API_ERRORS: Salesforce returned these errors:\n" +
+			"- INVALID_INPUT: no snapshot named base (Snapshot)\n- UNAVAILABLE: try later",
+		"":                       "sf org create scratch: MULTIPLE_API_ERRORS: Multiple errors returned.\n  Check `error.data` for the error details",
+		`,"data":{"other":true}`: "sf org create scratch: MULTIPLE_API_ERRORS: Multiple errors returned.\n  Check `error.data` for the error details",
+		`,"data":[]`:             "sf org create scratch: MULTIPLE_API_ERRORS: Multiple errors returned.\n  Check `error.data` for the error details",
+	} {
+		if err := run(start + data + "}"); err == nil || err.Error() != want {
+			t.Errorf("data %q:\n%v\nwant:\n%s", data, err, want)
+		}
+	}
+}
+
 const refusedDeploy = `{"id":"0Af000000000001","status":"Failed","success":false,"details":{
 	"componentFailures":{"componentType":"FlexiPage","fullName":"Contact_Page","problem":"Invalid column","problemType":"Error","lineNumber":"12"},
 	"runTestResult":{"failures":[{"name":"VisitTest","methodName":"saves","message":"Assertion Failed"}]}}}`

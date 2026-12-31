@@ -27,6 +27,38 @@ func (l *oneOrMore[T]) UnmarshalJSON(data []byte) error {
 	return nil
 }
 
+// apiErrors lists the errors Salesforce's API returned together. sf then
+// gives only "Multiple errors returned" as its message, and the errors in
+// data. "" when data isn't such a list.
+func apiErrors(data json.RawMessage) string {
+	var errs []struct {
+		Code    string   `json:"errorCode"`
+		Message string   `json:"message"`
+		Fields  []string `json:"fields"`
+	}
+	if json.Unmarshal(data, &errs) != nil {
+		return ""
+	}
+	var lines []string
+	for _, e := range errs {
+		if e.Message == "" {
+			continue
+		}
+		line := "- " + e.Message
+		if e.Code != "" {
+			line = "- " + e.Code + ": " + e.Message
+		}
+		if len(e.Fields) > 0 {
+			line += " (" + strings.Join(e.Fields, ", ") + ")"
+		}
+		lines = append(lines, line)
+	}
+	if len(lines) == 0 {
+		return ""
+	}
+	return "Salesforce returned these errors:\n" + strings.Join(lines, "\n")
+}
+
 // deployFailure says why Salesforce refused a deploy. sf gives the reasons
 // in the command's result, not in its message. "" when result isn't a
 // deploy's.
