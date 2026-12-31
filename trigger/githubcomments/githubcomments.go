@@ -9,7 +9,9 @@
 // decides whether it asks for a change, an answer, a question back or
 // nothing. A comment that comes in while a run works starts one when that
 // run succeeds. Following stops when the issue is closed; a mention starts
-// it again. The comments that start or continue work get an "eyes"
+// it again. After a run failed, only a mention tries again: the run resumes
+// from the step that failed, and once it succeeds the comment itself starts
+// an iteration. The comments that start or continue work get an "eyes"
 // reaction, not a reply, so a conversation among people isn't interrupted.
 // A mention with the word "teardown" destroys the issue's environment
 // instead. The user is whoever the token belongs to, unless Options.Mention
@@ -42,7 +44,7 @@
 // comment was. A review gets no reaction, which GitHub's API doesn't offer.
 //
 // It replies on the issue only when it can't do what a comment asks (the
-// issue's last run failed, say). A teardown's success is announced by the
+// issue's run awaits approval, say). A teardown's success is announced by the
 // factory's notifiers (environment.destroyed), as is a teardown for other
 // reasons.
 //
@@ -96,8 +98,8 @@ type Trigger struct {
 	opts     Options
 	api      *apiclient.Client
 	teardown *regexp.Regexp
-	// pending are issues commented on while a run worked: an iteration
-	// starts once it succeeds. Kept in memory only, by the poller.
+	// pending are issues commented on while a run worked, or to retry one
+	// that failed: an iteration starts once it succeeds. Kept in memory only, by the poller.
 	pending map[string]comment // issue -> the last such comment
 
 	// The newest comment handled, of each kind: they're numbered separately.
@@ -376,7 +378,17 @@ func (t *Trigger) converse(ctx context.Context, d trigger.Dispatcher, issue stri
 		}
 	case latest.Status == run.StatusQueued || latest.Status == run.StatusRunning || latest.Status == run.StatusWaiting:
 		t.pending[issue] = c
-	default: // failed or awaiting approval: someone has to look first
+	case latest.Status == run.StatusFailed:
+		if !mentioned { // people talking about the failure
+			return nil
+		}
+		if _, err := d.Resume(ctx, tracker.TicketRef{ID: issue}, "github:"+c.User.Login); err != nil {
+			return t.reply(ctx, c, fmt.Sprintf("@%s, I couldn't try again: %v", c.User.Login, err))
+		}
+		// The run may be past the step that reads the issue, so it wouldn't
+		// see what the comment says besides "try again".
+		t.pending[issue] = c
+	default: // awaiting approval: someone has to look first
 		if !mentioned {
 			return nil
 		}

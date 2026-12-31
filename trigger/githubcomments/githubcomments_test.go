@@ -182,7 +182,9 @@ type fakeDispatcher struct {
 	asking    map[string]bool
 	answers   []string
 	latest    map[string]*run.Snapshot // by issue
-	prs       map[string]string        // pull request's URL -> issue
+	resumed   []string
+	resumeErr error
+	prs       map[string]string // pull request's URL -> issue
 }
 
 func (d *fakeDispatcher) TicketOf(_ context.Context, url string) (*tracker.TicketRef, error) {
@@ -217,8 +219,24 @@ func (d *fakeDispatcher) Submit(_ context.Context, req run.Request) (run.ID, err
 
 func (d *fakeDispatcher) Get(context.Context, run.ID) (*run.Snapshot, error) { return nil, nil }
 
-func (d *fakeDispatcher) Resume(context.Context, tracker.TicketRef, string) (run.ID, error) {
-	return "", trigger.ErrNotFailed
+func (d *fakeDispatcher) Resume(_ context.Context, ticket tracker.TicketRef, by string) (run.ID, error) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if d.resumeErr != nil {
+		return "", d.resumeErr
+	}
+	if l := d.latest[ticket.ID]; l == nil || l.Status != run.StatusFailed {
+		return "", trigger.ErrNotFailed
+	}
+	d.latest[ticket.ID] = &run.Snapshot{Status: run.StatusRunning}
+	d.resumed = append(d.resumed, ticket.ID+" by "+by)
+	return "r5", nil
+}
+
+func (d *fakeDispatcher) resumes() []string {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return slices.Clone(d.resumed)
 }
 
 // Answer takes answers for the tickets in asking.
@@ -467,6 +485,64 @@ func TestCommentsAfterARunStartIterations(t *testing.T) {
 		if r := f.repliesTo(issue); len(r) > 0 {
 			t.Errorf("#%s: following a conversation must not reply, got %q", issue, r)
 		}
+	}
+}
+
+// A mention retries a failed run; what it says is dealt with once that
+// succeeds, and forgotten if it fails again.
+func TestAMentionRetriesAFailedRun(t *testing.T) {
+	tr, f := newTest(t, Options{})
+	d := &fakeDispatcher{latest: map[string]*run.Snapshot{
+		"1": {Status: run.StatusFailed},
+		"2": {Status: run.StatusFailed},
+	}}
+	start(t, tr, d)
+
+	f.comment("dana", "1", "Any news?")                             // 1: people talking
+	f.comment("dana", "1", "@hinziel try again, and make it green") // 2
+	f.comment("dana", "2", "@hinziel try again")                    // 3
+	eventually(t, "both retries", func() bool { return len(d.resumes()) == 2 })
+	eventually(t, "both reactions", func() bool { return len(f.reactions()) == 2 })
+	if want := []string{"1 by github:dana", "2 by github:dana"}; !slices.Equal(d.resumes(), want) {
+		t.Errorf("resumed: %q, want %q", d.resumes(), want)
+	}
+	if want := []string{"2:eyes", "3:eyes"}; !slices.Equal(f.reactions(), want) {
+		t.Errorf("reactions: %q, want %q", f.reactions(), want)
+	}
+	if got := d.requests(); len(got) > 0 {
+		t.Errorf("runs before the retry ended: %q", got)
+	}
+
+	d.setLatest("2", run.Snapshot{Status: run.StatusFailed})
+	time.Sleep(30 * time.Millisecond) // it's not retried by itself
+	d.setLatest("2", run.Snapshot{Status: run.StatusSucceeded})
+	d.setLatest("1", run.Snapshot{Status: run.StatusSucceeded})
+	eventually(t, "the iteration on #1", func() bool { return len(d.requests()) > 0 })
+	time.Sleep(30 * time.Millisecond)
+	if want := []string{"1 by github:dana (iteration)"}; !slices.Equal(d.requests(), want) {
+		t.Errorf("runs: %q, want %q", d.requests(), want)
+	}
+	if got := d.resumes(); len(got) != 2 {
+		t.Errorf("resumed: %q, want each once", got)
+	}
+	for _, issue := range []string{"1", "2"} {
+		if r := f.repliesTo(issue); len(r) > 0 {
+			t.Errorf("#%s: got replies %q", issue, r)
+		}
+	}
+}
+
+func TestARetryThatCantStartGetsAReply(t *testing.T) {
+	tr, f := newTest(t, Options{})
+	d := &fakeDispatcher{latest: map[string]*run.Snapshot{"1": {Status: run.StatusFailed}}, resumeErr: errors.New("the disk is full")}
+	start(t, tr, d)
+	f.comment("dana", "1", "@hinziel try again")
+	eventually(t, "the reply", func() bool { return len(f.repliesTo("1")) == 1 })
+	if r := f.repliesTo("1")[0]; !strings.Contains(r, "@dana, I couldn't try again: the disk is full") {
+		t.Errorf("reply: %q", r)
+	}
+	if r := f.reactions(); len(r) > 0 {
+		t.Errorf("reactions: %q", r)
 	}
 }
 

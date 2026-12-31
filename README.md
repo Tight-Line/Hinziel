@@ -650,7 +650,9 @@ state, so `deploy_base` doesn't deploy the same commit again.
    reaction, not a reply, so it talks only when it has something to say.
    A comment that arrives while a run works starts one when it succeeds
    (kept in memory: lost if the daemon restarts meanwhile). Following stops
-   when the issue is closed; a mention starts it again. It follows the pull
+   when the issue is closed; a mention starts it again. After a run failed, a
+   mention retries it (`Dispatcher.Resume`), from the step that failed, and
+   the comment starts an iteration once that succeeds. It follows the pull
    requests its runs opened in the same way, except that bots there have to
    mention it. An iteration request that finds no new comments, because an
    earlier one already read them, ends without doing anything. From the
@@ -1520,7 +1522,8 @@ untouched until the user asks.
   --runs N` limits how many execute at once.
 - **Re-triggering a ticket that already has a run:** refused while that run is
   unfinished (queued, running, awaiting approval, waiting, needs input or
-  failed): resume or cancel it first. After a run succeeded or was cancelled,
+  failed): resume or cancel it first. With `trigger/githubcomments`, a comment
+  that mentions the factory's user resumes a failed one. After a run succeeded or was cancelled,
   a new run continues the existing branch if it is still on the forge, and
   reuses the environment and MRs (thanks to the idempotent keys). With new
   comments on the ticket, that new run is an [iteration](#iteration) on them.
