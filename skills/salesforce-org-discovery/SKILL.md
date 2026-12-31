@@ -56,7 +56,7 @@ test copy for Datadouble, org context for a Hinziel factory's agent).
   never who got it wrong. The client and their previous consultant may read
   it.
 - **No people's details in published files.** Picklists whose values are
-  names (staff, landlords, donors) go in `privateValueSets`; the build
+  names (staff, customers) go in `privateValueSets`; the build
   strips their values. Don't name staff in prose.
 
 ## Access it needs

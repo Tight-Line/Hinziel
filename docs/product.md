@@ -19,9 +19,8 @@ three audiences. This document covers:
 - whether we have an edge, and the conclusion;
 - whether Salesforce would allow it.
 
-It starts from Salesforce because that's where the first hosted-agent pilot
-runs: an admin who asks for changes on GitHub issues and has no development
-setup. Most of it applies to other platforms too.
+It starts from Salesforce, where changes are often asked for by an admin with
+no development setup. Most of it applies to other platforms too.
 
 ## Three audiences
 
@@ -247,7 +246,7 @@ records the source org's edition, licences, features and settings. It
 copies **no metadata, no installed packages and no data**. Filling the empty
 org with the customer's work is what Hinziel's `scratchorg` deployer does.
 
-On the first real client org that took four deploy rounds over about a day
+On the first real org that took four deploy rounds over about a day
 ([12.8](../README.md#128-an-independent-salesforce-consultant), "What the
 first real org showed"):
 - a full retrieve doesn't deploy as it is, so a preparation step
@@ -279,8 +278,7 @@ already does or is built for:
 2. **Every change tried in its own fresh copy,** including a browser check
    of the real page, before anyone approves it.
 3. **Production only by the admin's own click** (the approve button above).
-   This is the same rule the first pilot follows by hand, built into the
-   product.
+   The rule is built into the product, not left to people to follow.
 4. **It works where the admin already talks** (an issue, a chat, a tab in
    Salesforce), and it can come with people behind it. Clientell's managed
    service suggests "AI plus people" sells.
@@ -316,7 +314,7 @@ also late: they were in this market before us.
 
 So, for now:
 - **Hinziel isn't a product.** It stays an open toolkit, and the way Tight
-  Line delivers its own client work, as with the first pilot.
+  Line delivers its own client work.
 - **No package, listing or agent MCP** until a client asks for one.
 - **The sections above stay** as the record of what we found, in case the
   market changes or a client wants it.
@@ -338,10 +336,9 @@ So, for now:
 
 ## Next steps
 
-1. **Finish the first pilot:** hand its hosted agent over to the client.
-2. **Watch the market,** and decide again if it changes: Salesforce's
+1. **Watch the market,** and decide again if it changes: Salesforce's
    sandbox allowances, Org Shape, and what Clientell, Gearset and Copado ship.
-3. **Only when a client needs them:**
+2. **Only when a client needs them:**
    - a sandbox environment provider;
    - rebuilding a second org as a scratch org, timed, to see whether the
      preparation rules carry over;

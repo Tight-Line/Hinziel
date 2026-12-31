@@ -2800,11 +2800,10 @@ it would deploy to production".
 
 **What the first real org showed (2026-12).** The first client org tried
 after a practice org: production built by clicking in Setup, NPSP and
-DLRS, a few unlocked flow-component packages, about 4,200 components after
-pruning. We had read access to its metadata and nothing else: no admin, no
-sandbox, no production change. Turning it into a scratch org that builds
-took four deploy rounds over about a day. That's the hardest way to get a
-test copy, and also the one that needs the least from the client.
+DLRS, and a few unlocked flow-component packages. We started from its
+metadata alone. Turning it into a scratch org that builds took four deploy
+rounds over about a day. That's the hardest way to get a test copy, and also
+the one that needs the least from the client.
 
 *A ladder, not one path.* A test copy of a client's org can come from
 several places, and each easier one needs something a client may not be
